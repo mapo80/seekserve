@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Changed — The person's pause takes the wait's panel away
+
+#### `flutter_seekserve_ui`
+
+- **A paused hold draws only its button** (app DEC-1056; `6021181`): a wait that goes on by itself shows its panel only
+  for a film that wants to go. With the person's pause the panel of a hold of the host goes and the ▶ stays; a second
+  tap brings it back. A stopped hold, which waits for the person's choice, keeps its panel, and one that stops during
+  the pause shows it (`SsHoldOverlay.pauseHidesPanel`, off by default; `SsHoldOverlay.host` for the host's own hold).
+  The app's own wait keeps its panel while the player is still by itself (a stream opened again at a seek): only over
+  a hold of the host, where the pause is the person's, it goes with it.
+- **`SsSubtitleHost.holding`**: whether a hold is on. `holdPaused` also changes as a hold starts (the player was still)
+  and as it ends (forgotten); with `holding` a listener tells those from the person's pause and from back to waiting.
+  **A new member of the interface: every implementation of `SsSubtitleHost` must add it.**
+- **`SsHoldAction.backToWaiting`** (app DEC-1057): tapped while the wait is paused, such a way out also ends the pause,
+  after its own work («Riprova»). Off by default.
+
+Tests: 143 in `flutter_seekserve_ui`. Dart only: the native library is unchanged, and so is the version number.
+
 ## 0.3.0 - 2026-11-28
 
 ### Added — The player's wait, one panel for the host's holds and the app's own waits
