@@ -10,7 +10,10 @@ import 'ss_strings.dart';
 /// loads, Tor away. The same panel as a hold of the host, but the video is
 /// not paused for it: the player goes on by itself when the data come. Its
 /// button plays or pauses the video; over a hold of the host it is the
-/// hold's, a real pause or back to waiting, never the video let go.
+/// hold's, a real pause or back to waiting, never the video let go, and that
+/// pause takes the panel away as it does the hold's (app DEC-1056). Without
+/// a hold the player still is not the person's pause: the panel stays, and
+/// the app takes its own wait away.
 class SsAppWaitOverlay extends StatelessWidget {
   const SsAppWaitOverlay({
     super.key,
@@ -37,7 +40,13 @@ class SsAppWaitOverlay extends StatelessWidget {
       valueListenable: h.held,
       builder: (context, hold, _) => hold == null
           ? SsHoldOverlay(hold: wait, paused: _Not(playing), onTogglePause: onPlayOrPause, strings: strings)
-          : SsHoldOverlay(hold: wait, paused: h.holdPaused, onTogglePause: h.toggleHoldPause, strings: strings),
+          : SsHoldOverlay(
+              hold: wait,
+              paused: h.holdPaused,
+              onTogglePause: h.toggleHoldPause,
+              strings: strings,
+              pauseHidesPanel: true,
+            ),
     );
   }
 }

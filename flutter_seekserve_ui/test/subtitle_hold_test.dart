@@ -346,4 +346,140 @@ void main() {
     expect(host.holdPaused.value, isFalse);
     expect(port.plays, plays + 1);
   });
+
+  // App DEC-1056, DEC-1057: a wait that goes on by itself shows its panel
+  // only for a film that wants to go.
+  group('the person\'s pause takes the panel away', () {
+    const pausedLabel = 'In pausa';
+    const strings = SsStrings(holdWaitingLabel: 'In attesa', holdPausedLabel: pausedLabel, holdStoppedLabel: 'Fermo');
+    SsHold waiting({List<SsHoldAction> actions = const []}) => SsHold(
+          message: 'Preparo i sottotitoli…',
+          detail: 'Il film riparte da solo quando sono pronti',
+          progress: 0.3,
+          actions: actions,
+        );
+    SsHold stopped(List<SsHoldAction> actions) =>
+        SsHold(message: 'I sottotitoli si sono fermati', stopped: true, actions: actions);
+    Widget app(Widget child) => MaterialApp(home: Scaffold(body: child));
+
+    test('a hold is on from its first hold to its end, whatever its pause says meanwhile', () async {
+      final port = _PlayingPort(isPlaying: false);
+      final host = SsSubtitleHostController(port);
+      final seen = <(bool, bool)>[];
+      host.holdPaused.addListener(() => seen.add((host.holdPaused.value, host.holding)));
+      expect(host.holding, isFalse);
+      // The start: the player is still, the hold is not on yet.
+      host.hold(waiting());
+      expect(host.holding, isTrue);
+      // Played from elsewhere, then the person's tap: both during the hold.
+      port.userPlays(true);
+      host.toggleHoldPause();
+      // The end, as the menu's «None» makes it.
+      host.clear();
+      expect(host.holding, isFalse);
+      expect(seen, [(true, false), (false, true), (true, true), (false, false)]);
+    });
+
+    testWidgets('the host\'s hold in pause: one button in the centre and no panel; ▶ brings the panel back', (tester) async {
+      final host = SsSubtitleHostController(_PlayingPort())
+        ..hold(waiting(actions: [SsHoldAction(label: 'Guarda senza sottotitoli', onPressed: () {})]));
+      await tester.pumpWidget(app(Stack(
+        children: [
+          SsHoldOverlay.host(host, strings: strings),
+          SsWaitPlayButton(
+            plain: const Text('plain'),
+            size: 52,
+            center: true,
+            playing: ValueNotifier(false),
+            onPlayOrPause: () {},
+            strings: strings,
+            host: host,
+          ),
+        ],
+      )));
+      expect(find.text('Preparo i sottotitoli…'), findsOneWidget);
+      await tester.tap(find.byType(SsHoldButton));
+      await tester.pump();
+      expect(host.holdPaused.value, isTrue);
+      expect(find.text('Preparo i sottotitoli…'), findsNothing);
+      expect(find.text('Il film riparte da solo quando sono pronti'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.text('Guarda senza sottotitoli'), findsNothing);
+      expect(find.byType(SsHoldButton), findsOneWidget);
+      expect(find.bySemanticsLabel(pausedLabel), findsOneWidget);
+      await tester.tap(find.byType(SsHoldButton));
+      await tester.pump();
+      expect(host.holdPaused.value, isFalse);
+      expect(find.text('Preparo i sottotitoli…'), findsOneWidget);
+      expect(find.text('Guarda senza sottotitoli'), findsOneWidget);
+    });
+
+    testWidgets('a wait that does not say so keeps its panel when paused', (tester) async {
+      await tester.pumpWidget(app(SsHoldOverlay(
+        hold: ValueNotifier(waiting()),
+        paused: ValueNotifier(true),
+        onTogglePause: () {},
+        strings: strings,
+      )));
+      expect(find.text('Preparo i sottotitoli…'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    });
+
+    testWidgets('a stopped hold keeps its panel in pause, and one that stops in pause shows it', (tester) async {
+      final held = ValueNotifier<SsHold?>(waiting());
+      await tester.pumpWidget(app(SsHoldOverlay(
+        hold: held,
+        paused: ValueNotifier(true),
+        onTogglePause: () {},
+        strings: strings,
+        pauseHidesPanel: true,
+      )));
+      expect(find.text('Preparo i sottotitoli…'), findsNothing);
+      held.value = stopped([SsHoldAction(label: 'Riprova', onPressed: () {})]);
+      await tester.pump();
+      expect(find.text('I sottotitoli si sono fermati'), findsOneWidget);
+      expect(find.text('Riprova'), findsOneWidget);
+      expect(find.bySemanticsLabel(pausedLabel), findsOneWidget);
+    });
+
+    testWidgets('a way out that goes back to waiting ends the pause after its work, another leaves it', (tester) async {
+      final order = <String>[];
+      final paused = ValueNotifier(true);
+      await tester.pumpWidget(app(SsHoldOverlay(
+        hold: ValueNotifier(stopped([
+          SsHoldAction(label: 'Riprova', onPressed: () => order.add('retry'), backToWaiting: true),
+          SsHoldAction(label: 'Guarda senza sottotitoli', onPressed: () => order.add('without')),
+        ])),
+        paused: paused,
+        onTogglePause: () => order.add('toggle'),
+        strings: strings,
+        pauseHidesPanel: true,
+      )));
+      await tester.tap(find.text('Riprova'));
+      expect(order, ['retry', 'toggle']);
+      await tester.tap(find.text('Guarda senza sottotitoli'));
+      expect(order, ['retry', 'toggle', 'without']);
+      // Not paused: the way out does only its work.
+      paused.value = false;
+      await tester.pump();
+      await tester.tap(find.text('Riprova'));
+      expect(order, ['retry', 'toggle', 'without', 'retry']);
+    });
+
+    testWidgets('«Riprova» in pause on the host\'s stopped hold: back to waiting, the panel stays', (tester) async {
+      final host = SsSubtitleHostController(_PlayingPort());
+      host
+        ..hold(stopped([
+          SsHoldAction(label: 'Riprova', onPressed: () => host.hold(waiting()), backToWaiting: true),
+        ]))
+        ..toggleHoldPause();
+      await tester.pumpWidget(app(SsHoldOverlay.host(host, strings: strings)));
+      expect(find.text('I sottotitoli si sono fermati'), findsOneWidget);
+      await tester.tap(find.text('Riprova'));
+      await tester.pump();
+      expect(host.holdPaused.value, isFalse);
+      expect(host.holding, isTrue);
+      expect(find.text('Preparo i sottotitoli…'), findsOneWidget);
+    });
+  });
 }

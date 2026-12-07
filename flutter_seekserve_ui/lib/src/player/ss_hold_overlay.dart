@@ -9,7 +9,9 @@ import 'ss_strings.dart';
 /// waiting button and, with the panel, what the video waits for, what to
 /// expect, the bar, the time left once known and the host's ways out; a
 /// stopped hold without the ring, the bar and the time (app DEC-1015). Nothing
-/// without a hold, or with a hold that is not visible (app BUG-336). Only the
+/// without a hold, or with a hold that is not visible (app BUG-336). With the
+/// person's pause only the button stays, unless the hold is stopped
+/// ([pauseHidesPanel], app DEC-1056). Only the
 /// button and the ways out take a tap: elsewhere a tap still reaches the
 /// player, which shows its controls.
 class SsHoldOverlay extends StatelessWidget {
@@ -19,7 +21,16 @@ class SsHoldOverlay extends StatelessWidget {
     required this.paused,
     required this.onTogglePause,
     required this.strings,
+    this.pauseHidesPanel = false,
   });
+
+  /// The hold of [host], whose pause is the person's alone: it takes the
+  /// panel away (app DEC-1056).
+  SsHoldOverlay.host(SsSubtitleHostController host, {super.key, required this.strings})
+      : hold = host.held,
+        paused = host.holdPaused,
+        onTogglePause = host.toggleHoldPause,
+        pauseHidesPanel = true;
 
   final ValueListenable<SsHold?> hold;
 
@@ -29,6 +40,11 @@ class SsHoldOverlay extends StatelessWidget {
   /// The person's tap on the waiting button.
   final VoidCallback onTogglePause;
   final SsStrings strings;
+
+  /// Whether [paused] is the person's pause alone, never the player still
+  /// by itself: the panel of a hold that is not stopped then goes with it,
+  /// and only the button stays (app DEC-1056).
+  final bool pauseHidesPanel;
 
   /// How much at most the text grows with the phone's big text.
   static const maxTextScale = 1.3;
@@ -47,12 +63,12 @@ class SsHoldOverlay extends StatelessWidget {
             maxScaleFactor: maxTextScale,
             child: Center(
               child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ValueListenableBuilder<bool>(
-                      valueListenable: paused,
-                      builder: (context, isPaused, _) => SsHoldButton(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: paused,
+                  builder: (context, isPaused, _) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SsHoldButton(
                         paused: isPaused,
                         stopped: value.stopped,
                         onPressed: onTogglePause,
@@ -60,12 +76,12 @@ class SsHoldOverlay extends StatelessWidget {
                             ? strings.holdPausedLabel
                             : (value.stopped ? strings.holdStoppedLabel : strings.holdWaitingLabel),
                       ),
-                    ),
-                    if (value.panel) ...[
-                      const SizedBox(height: 12),
-                      _panel(value),
+                      if (value.panel && !_hiddenByPause(value, isPaused)) ...[
+                        const SizedBox(height: 12),
+                        _panel(value, isPaused),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -73,7 +89,10 @@ class SsHoldOverlay extends StatelessWidget {
         },
       );
 
-  Widget _panel(SsHold value) {
+  // A stopped hold waits for the person's choice: its ways out stay.
+  bool _hiddenByPause(SsHold value, bool isPaused) => pauseHidesPanel && isPaused && !value.stopped;
+
+  Widget _panel(SsHold value, bool isPaused) {
     final remaining = value.remaining;
     final detail = value.detail;
     return Container(
@@ -113,7 +132,7 @@ class SsHoldOverlay extends StatelessWidget {
             Wrap(
               alignment: WrapAlignment.center,
               spacing: 8,
-              children: [for (final action in value.actions) _action(action)],
+              children: [for (final action in value.actions) _action(action, isPaused)],
             ),
           ],
         ],
@@ -121,10 +140,19 @@ class SsHoldOverlay extends StatelessWidget {
     );
   }
 
-  static Widget _action(SsHoldAction action) => action.emphasized
-      ? FilledButton(onPressed: action.onPressed, child: Text(action.label))
-      : TextButton(
-          onPressed: action.onPressed,
-          child: Text(action.label, style: const TextStyle(color: Color(0xFFFFFFFF))),
-        );
+  Widget _action(SsHoldAction action, bool isPaused) {
+    // A way out that puts the wait back to work also ends the person's
+    // pause, after its own work (app DEC-1057).
+    void onPressed() {
+      action.onPressed();
+      if (action.backToWaiting && isPaused) onTogglePause();
+    }
+
+    return action.emphasized
+        ? FilledButton(onPressed: onPressed, child: Text(action.label))
+        : TextButton(
+            onPressed: onPressed,
+            child: Text(action.label, style: const TextStyle(color: Color(0xFFFFFFFF))),
+          );
+  }
 }

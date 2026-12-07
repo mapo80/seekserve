@@ -918,12 +918,7 @@ class _PlayerOverlayState extends State<_PlayerOverlay> {
           IgnorePointer(child: SsSubtitleLine(text: widget.subtitleHost!.line)),
         // The host's hold: the message and the bar while the video waits.
         if (widget.subtitleHost != null)
-          SsHoldOverlay(
-            hold: widget.subtitleHost!.held,
-            paused: widget.subtitleHost!.holdPaused,
-            onTogglePause: widget.subtitleHost!.toggleHoldPause,
-            strings: widget.strings,
-          ),
+          SsHoldOverlay.host(widget.subtitleHost!, strings: widget.strings),
         // The app's own wait: the video that loads, Tor away (app DEC-1016).
         if (widget.appWait != null)
           SsAppWaitOverlay(

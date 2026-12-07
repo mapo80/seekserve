@@ -55,11 +55,20 @@ class SsHold {
 /// A way out of a hold, chosen by the host: «Guarda senza sottotitoli»,
 /// «Riprova». [emphasized] for the one the host suggests.
 class SsHoldAction {
-  const SsHoldAction({required this.label, required this.onPressed, this.emphasized = false});
+  const SsHoldAction({
+    required this.label,
+    required this.onPressed,
+    this.emphasized = false,
+    this.backToWaiting = false,
+  });
 
   final String label;
   final VoidCallback onPressed;
   final bool emphasized;
+
+  /// Whether its tap, after [onPressed], also ends the person's pause: a way
+  /// out that puts the wait back to work («Riprova», app DEC-1057).
+  final bool backToWaiting;
 }
 
 /// A subtitle track the player knows: its player id, language and title.
@@ -90,8 +99,14 @@ abstract interface class SsSubtitleHost {
   void hold(SsHold? hold);
 
   /// Whether the person paused the video during the hold, or before it: at
-  /// its end the video then stays paused.
+  /// its end the video then stays paused. It also changes as a hold starts
+  /// (the player was still) and ends (forgotten): see [holding].
   ValueListenable<bool> get holdPaused;
+
+  /// Whether a hold is on. A change of [holdPaused] with a hold on is the
+  /// person's pause, or back to waiting; with none it is the hold's start or
+  /// its end, which say nothing of the person (app DEC-1056).
+  bool get holding;
 
   /// Draws [text] over the video (`<i>…</i>` in italics, `\n` between rows);
   /// null removes it.
@@ -162,6 +177,9 @@ class SsSubtitleHostController implements SsSubtitleHost {
 
   @override
   final ValueNotifier<bool> holdPaused = ValueNotifier(false);
+
+  @override
+  bool get holding => held.value != null;
 
   /// The person's ⏸ or ▶ during a hold: a real pause, or back to waiting.
   /// The video stays held either way.

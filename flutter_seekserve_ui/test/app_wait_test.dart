@@ -194,4 +194,62 @@ void main() {
       expect(find.text('circle'), findsNothing);
     });
   });
+
+  // App DEC-1056: only the person's pause takes a panel away, never the
+  // player still for a moment by itself (a stream opened again at a seek).
+  group('the panel and the pause', () {
+    testWidgets('without a hold of the host the app\'s wait keeps its panel while the player is still', (tester) async {
+      final playing = ValueNotifier(true);
+      await tester.pumpWidget(_app(SsAppWaitOverlay(
+        wait: ValueNotifier(const SsHold(message: 'Carico il video…')),
+        playing: playing,
+        onPlayOrPause: () {},
+        strings: _strings,
+      )));
+      playing.value = false;
+      await tester.pump();
+      expect(find.text('Carico il video…'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    });
+
+    testWidgets('over a hold of the host in pause the app\'s wait draws only the button, a stopped one its panel', (tester) async {
+      final host = SsSubtitleHostController(_Port())
+        ..hold(const SsHold(message: 'Preparo i sottotitoli…', visible: false))
+        ..toggleHoldPause();
+      final wait = ValueNotifier<SsHold?>(const SsHold(message: 'Carico il video…'));
+      await tester.pumpWidget(_app(SsAppWaitOverlay(
+        wait: wait,
+        playing: ValueNotifier(false),
+        onPlayOrPause: () {},
+        strings: _strings,
+        host: host,
+      )));
+      expect(find.text('Carico il video…'), findsNothing);
+      expect(find.byType(SsHoldButton), findsOneWidget);
+      expect(find.bySemanticsLabel('In pausa'), findsOneWidget);
+      host.toggleHoldPause();
+      await tester.pump();
+      expect(find.text('Carico il video…'), findsOneWidget);
+      host.toggleHoldPause();
+      wait.value = const SsHold(message: 'Tor non è partito', stopped: true);
+      await tester.pump();
+      expect(find.text('Tor non è partito'), findsOneWidget);
+    });
+
+    testWidgets('«Riprova Tor» in pause plays the video again, as the person\'s ▶', (tester) async {
+      final order = <String>[];
+      await tester.pumpWidget(_app(SsAppWaitOverlay(
+        wait: ValueNotifier(SsHold(
+          message: 'Tor non è partito',
+          stopped: true,
+          actions: [SsHoldAction(label: 'Riprova Tor', onPressed: () => order.add('retry'), backToWaiting: true)],
+        )),
+        playing: ValueNotifier(false),
+        onPlayOrPause: () => order.add('play'),
+        strings: _strings,
+      )));
+      await tester.tap(find.text('Riprova Tor'));
+      expect(order, ['retry', 'play']);
+    });
+  });
 }
