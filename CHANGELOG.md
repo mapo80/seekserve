@@ -18,7 +18,16 @@
 - **`SsHoldAction.backToWaiting`** (app DEC-1057): tapped while the wait is paused, such a way out also ends the pause,
   after its own work («Riprova»). Off by default.
 
-Tests: 143 in `flutter_seekserve_ui`. Dart only: the native library is unchanged, and so is the version number.
+### Fixed — The subtitle tracks of a stream opened again
+
+#### `flutter_seekserve_ui`
+
+- **The host hears the subtitle tracks only for a loaded file** (app BUG-828; `6d0557d`): a player opening the stream
+  again (an unstick, a seek far away) lists no track for a moment, and the host took the video for one without
+  subtitles. `onSubtitleTracks` now waits, as `onAudioTracks` did, for a real video or audio track
+  (`ssSubtitleTracksToTell`); a loaded file without subtitles still says so with an empty list.
+
+Tests: 144 in `flutter_seekserve_ui`. Dart only: the native library is unchanged, and so is the version number.
 
 ## 0.3.0 - 2026-11-28
 
