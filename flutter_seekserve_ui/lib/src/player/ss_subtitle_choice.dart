@@ -103,3 +103,11 @@ SsSubtitleChoice? ssSubtitleChoiceOfMenuId(String id, List<SsSubtitleTrackInfo> 
 bool ssTracksLoaded(Tracks tracks) =>
     tracks.video.any((t) => t.id != 'auto' && t.id != 'no') ||
     tracks.audio.any((t) => t.id != 'auto' && t.id != 'no');
+
+/// The subtitle tracks the host is told, as [SsSubtitleTrackInfo]; null
+/// while the player has not loaded the file, such as when it opens the
+/// stream again (an unstick or a seek far away): its list is empty then,
+/// and the host would take the video for one without subtitles (app
+/// BUG-828).
+List<SsSubtitleTrackInfo>? ssSubtitleTracksToTell(Tracks tracks) =>
+    ssTracksLoaded(tracks) ? ssSubtitleTrackInfos(tracks.subtitle) : null;

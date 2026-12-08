@@ -74,4 +74,17 @@ void main() {
     expect(ssTracksLoaded(Tracks(video: [VideoTrack.auto(), VideoTrack.no(), const VideoTrack('1', null, null)])), isTrue);
     expect(ssTracksLoaded(Tracks(audio: [AudioTrack.auto(), AudioTrack.no(), const AudioTrack('1', null, null)])), isTrue);
   });
+
+  // App BUG-828: a player opening the stream again lists no track for a
+  // moment; the host keeps the ones it was told.
+  test('the subtitle tracks are told only once the file is loaded', () {
+    expect(ssSubtitleTracksToTell(Tracks(subtitle: [SubtitleTrack.auto(), SubtitleTrack.no()])), isNull);
+    final loaded = Tracks(
+      audio: [AudioTrack.auto(), const AudioTrack('1', null, 'eng')],
+      subtitle: [SubtitleTrack.auto(), SubtitleTrack.no(), const SubtitleTrack('1', 'English', 'eng')],
+    );
+    expect(ssSubtitleTracksToTell(loaded)?.map((t) => t.language), ['eng']);
+    expect(ssSubtitleTracksToTell(Tracks(audio: [const AudioTrack('1', null, 'eng')])), isEmpty,
+        reason: 'a loaded file without subtitles says so');
+  });
 }

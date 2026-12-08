@@ -320,9 +320,13 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
       onTurnedOff: () => widget.onExtraSubtitleCleared?.call(),
       onHost: widget.onSubtitleHost,
     );
+    // Only a loaded file's tracks: opening the stream again lists none for
+    // a moment (app BUG-828).
     _tracks = _player!.stream.tracks.listen((tracks) {
-      widget.onSubtitleTracks?.call(ssSubtitleTrackInfos(tracks.subtitle));
-      if (ssTracksLoaded(tracks)) widget.onAudioTracks?.call(ssAudioTrackInfos(tracks.audio));
+      final subtitles = ssSubtitleTracksToTell(tracks);
+      if (subtitles == null) return;
+      widget.onSubtitleTracks?.call(subtitles);
+      widget.onAudioTracks?.call(ssAudioTrackInfos(tracks.audio));
     });
     unawaited(_putBackSubtitle(_player!));
     final watch = _watch;
