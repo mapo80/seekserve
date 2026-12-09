@@ -93,8 +93,16 @@ Content-Length and Content-Range are relative to the **selected file**, not the 
 (app WORK-47): something beside the player, like a subtitle listener, reads the stream
 and must never take the download away from it.
 
-- It never owns the stream's position and never tells the scheduler anything: the
-  download keeps following the player, however far ahead the passenger reads.
+- It never owns the stream's position and never moves the scheduler: the download keeps
+  following the player, however far ahead the passenger reads.
+- With `&need=1` (app BUG-831), sent only while the film waits for the passenger, a `GET`
+  that finds the byte asked for first missing asks the engine for the passenger's first
+  `listener_need_pieces` missing pieces from there, outside the player's deadlines, with a
+  deadline of `listener_need_deadline_ms`; then the `503` as always. Each such read asks
+  again: libtorrent's deadlines go at a jump of the player and when a stuck reader's piece
+  is asked first. A deadline stays until its piece arrives, also after the film goes on:
+  at most so many pieces. Nothing with `listener_need_pieces` 0, for a `HEAD`, for bytes
+  already here, or with `need=1` but no `role=listener` (a player's read as always).
 - `206` with only the bytes already here, in a row, from the start asked for:
   `Content-Range: bytes a-c/<size>` where `c` is at most the end asked for; the client
   asks again for the rest.

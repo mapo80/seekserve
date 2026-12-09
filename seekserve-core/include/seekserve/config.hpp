@@ -90,6 +90,12 @@ struct SchedulerConfig {
     // as a connected peer that has it sends us blocks (app BUG-246, DEC-670,
     // BUG-247; WaitFocusWatch). 0 = never, as before.
     std::chrono::milliseconds wait_focus_after{0};
+    // While the film waits for a passenger (app BUG-831, DEC-1080), a
+    // passenger read with need=1 that finds nothing gets its first so many
+    // missing pieces, outside the player's, a deadline of
+    // `listener_need_deadline`, again at each such read. 0 = never, as before.
+    int listener_need_pieces = 0;
+    std::chrono::milliseconds listener_need_deadline{0};
 };
 
 struct ServerConfig {

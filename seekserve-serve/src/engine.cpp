@@ -843,6 +843,7 @@ std::string SeekServeEngine::get_status_json(const TorrentId& id) {
             // How many times a reader stuck on a piece got it asked first (app
             // BUG-246, DEC-670).
             status_json["wait_kicks"] = state->wait_kicks;
+            status_json["listener_needs"] = state->listener_needs;
         }
         if (state && state->source) {
             status_json["piece_reads"] = state->source->piece_reads();
@@ -970,6 +971,10 @@ Result<std::uint16_t> SeekServeEngine::start_server(std::uint16_t port) {
         [this](const ByteRange& range, const TorrentId& id, FileIndex fi) {
             on_stream_range(range, id, fi);
         });
+    http_server_->set_listener_need_callback(
+        [this](const ByteRange& range, const TorrentId& id, FileIndex fi) {
+            on_listener_need(range, id, fi);
+        });
 
     api_server_ = std::make_unique<ControlApiServer>(
         ioc_, *sessions_, catalog_, *http_server_, *cache_, config_.auth_token);
@@ -1012,6 +1017,29 @@ void SeekServeEngine::on_stream_range(const ByteRange& range, const TorrentId& i
     if (!handle.is_valid()) return;
     if (state->scheduler->on_range_request(range, handle)) {
         begin_startup_focus(*state, handle, range.start);
+    }
+}
+
+void SeekServeEngine::on_listener_need(const ByteRange& range, const TorrentId& id,
+                                       FileIndex fi) {
+    std::lock_guard lock(mu_);
+    auto* state = find_state(id);
+    if (!state || !state->scheduler || state->selected_file != fi) return;
+    auto handle = sessions_->get_handle(id);
+    if (!handle.is_valid()) return;
+    // libtorrent throws on a handle whose torrent went in between.
+    try {
+        auto pieces = state->scheduler->on_listener_need(range, handle);
+        if (pieces.empty()) return;
+        ++state->listener_needs;
+        // Asked again at each read of the passenger: said once a piece.
+        if (pieces.front() == state->listener_need_logged) return;
+        state->listener_need_logged = pieces.front();
+        spdlog::info("Engine: a passenger the film waits for: pieces {}-{} of {} asked ({} so far)",
+                     pieces.front(), pieces.back(), id, state->listener_needs);
+    } catch (const std::exception& ex) {
+        spdlog::debug("Engine: torrent {} went before a passenger's pieces were asked: {}", id,
+                      ex.what());
     }
 }
 
@@ -1117,6 +1145,10 @@ Result<SeekServeEngine::Share> SeekServeEngine::start_share(std::shared_ptr<Stre
         server->set_range_callback(
             [this, torrent, fi](const ByteRange& range, const TorrentId&, FileIndex) {
                 on_stream_range(range, torrent, fi);
+            });
+        server->set_listener_need_callback(
+            [this, torrent, fi](const ByteRange& range, const TorrentId&, FileIndex) {
+                on_listener_need(range, torrent, fi);
             });
     }
 

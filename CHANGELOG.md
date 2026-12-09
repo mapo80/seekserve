@@ -18,6 +18,24 @@
 - **`SsHoldAction.backToWaiting`** (app DEC-1057): tapped while the wait is paused, such a way out also ends the pause,
   after its own work («Riprova»). Off by default.
 
+### Added — A passenger the film waits for asks for its pieces
+
+#### Native engine
+
+- **`role=listener&need=1`** (app BUG-831, DEC-1080): a passenger read that finds the byte it asks for missing, sent
+  only while the film waits for the passenger, gets its first `listener_need_pieces` missing pieces from there a
+  deadline of `listener_need_deadline_ms`, outside the player's deadlines (`listener_need_pieces`,
+  `StreamingScheduler::on_listener_need`), then the `503` as always. The player's position, its new place and its seek
+  boost stay as they are. Each such read asks again. On the app's phone a listener waited 134 s for a piece nobody
+  asked, while the film waited for it and the player's window was complete.
+- **New config keys** `listener_need_pieces` (0 = never, as before) and `listener_need_deadline_ms`, read by the C API
+  after the others; **`listener_needs`** in the status, how many reads asked.
+
+Tests: `ListenerNeedTest.*` (5), four `StreamingSchedulerTest.APassengerNeed*`, four new
+`HttpRangeServerPassengerTest` cases and `MultiFileTorrent.APassengerThatNeedsBytesGetsThemAskedWithoutMovingThePlayer`
+(a piece about 8 s long on loopback: without the change the file's last piece had not come in 20 s), seen failing
+first; `MultiFileTorrent.APassengerWithoutNeedAsksNothing`. The native library changes: rebuild it.
+
 ### Fixed — The subtitle tracks of a stream opened again
 
 #### `flutter_seekserve_ui`

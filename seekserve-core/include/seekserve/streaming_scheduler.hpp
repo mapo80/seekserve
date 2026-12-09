@@ -2,6 +2,7 @@
 
 #include <mutex>
 #include <chrono>
+#include <vector>
 
 #include <libtorrent/torrent_handle.hpp>
 #include <libtorrent/torrent_status.hpp>
@@ -10,6 +11,7 @@
 #include "seekserve/config.hpp"
 #include "seekserve/piece_availability.hpp"
 #include "seekserve/byte_range_mapper.hpp"
+#include "seekserve/listener_need.hpp"
 
 namespace seekserve {
 
@@ -23,6 +25,12 @@ public:
     // True for a new place to read from: the first request, or a jump
     // farther than the hot window (app BUG-228, DEC-656).
     bool on_range_request(const ByteRange& range, lt::torrent_handle& handle);
+
+    // A passenger read with need=1 found nothing at `range` (app BUG-831,
+    // DEC-1080): its first `listener_need_pieces` missing pieces, outside the
+    // player's deadlines, get `listener_need_deadline`. The player's position,
+    // its new place and its seek boost stay as they are. The pieces asked.
+    std::vector<PieceIndex> on_listener_need(const ByteRange& range, lt::torrent_handle& handle);
 
     // Called when a piece finishes downloading.
     void on_piece_complete(PieceIndex piece);
@@ -49,6 +57,9 @@ private:
     StreamMode mode_ = StreamMode::StreamingFirst;
     PieceIndex playhead_piece_{0};
     int active_deadlines_{0};
+    // The pieces the last set_deadlines went over: every missing one there
+    // has a deadline of the player's.
+    PieceWindow deadlines_;
 
     // Seek boost state
     bool seek_boosting_{false};

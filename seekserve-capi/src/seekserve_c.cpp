@@ -176,6 +176,12 @@ static seekserve::SeekServeEngine::Config parse_config(const char* config_json) 
         // After every other key too (app BUG-236, DEC-657).
         if (j.contains("piece_cache_bytes"))
             config.server.piece_cache_bytes = j["piece_cache_bytes"].get<std::int64_t>();
+        // After every other key too (app BUG-831, DEC-1080).
+        if (j.contains("listener_need_pieces"))
+            config.scheduler.listener_need_pieces = j["listener_need_pieces"].get<int>();
+        if (j.contains("listener_need_deadline_ms"))
+            config.scheduler.listener_need_deadline =
+                std::chrono::milliseconds(j["listener_need_deadline_ms"].get<int>());
         // The last: a wrong value costs no other key.
         if (j.contains("log_to_system") && j["log_to_system"].get<bool>()) log_to_system();
     } catch (const std::exception& e) {

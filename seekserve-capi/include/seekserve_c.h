@@ -88,6 +88,13 @@ typedef void (*ss_event_callback_t)(const char* event_json, void* user_data);
 //     stream keeps for its next chunks, always at least one piece. A piece
 //     that arrives during the stream is read through libtorrent, which has
 //     it before it is written to the file.
+// config_json keys for a passenger the film waits for (optional; read after
+// the keys above; app BUG-831, DEC-1080):
+//   "listener_need_pieces" (int, default 0 = never): a passenger read
+//     (role=listener) with need=1 that finds nothing asks for its first so
+//     many missing pieces, outside the player's deadlines, at each such read.
+//   "listener_need_deadline_ms" (int, milliseconds, default 0): their
+//     deadline. The status says `listener_needs`, how many reads asked.
 // config_json key for the system log (optional; read last; app BUG-266):
 //   "log_to_system" (bool, default false): on Android the engine's warnings
 //     and errors also go to logcat, tag "seekserve", from the first engine

@@ -53,6 +53,11 @@ public:
     using RangeCallback = std::function<void(const ByteRange&, const TorrentId&, FileIndex)>;
     void set_range_callback(RangeCallback cb);
 
+    // A passenger GET with need=1 that found nothing at the range it asked
+    // (app BUG-831, DEC-1080), in the file's bytes; never a HEAD. Set it
+    // before start(); stop() clears it.
+    void set_listener_need_callback(RangeCallback cb);
+
     // Connections whose thread has not finished yet. After stop() they end
     // promptly: their sources are cancelled and their sockets shut down.
     int active_connections() const;
@@ -72,6 +77,7 @@ private:
     void do_accept();
     void handle_connection(tcp::socket& socket);
     void notify_range(const ByteRange& range, const TorrentId& id, FileIndex fi);
+    void notify_listener_need(const ByteRange& range, const TorrentId& id, FileIndex fi);
 
     // The newest body response of a stream owns its position: only its
     // reader moves the scheduler, so a stale connection cannot pull it back.
@@ -114,6 +120,7 @@ private:
     std::string auth_token_;
     std::shared_mutex callback_mu_;
     RangeCallback range_callback_;
+    RangeCallback listener_need_callback_;
 
     // Lock order: readers_mu_, then callback_mu_, then whatever the
     // callback takes.

@@ -162,6 +162,9 @@ static std::string mime_type(const std::string& path) {
 // A passenger reads only what is here and never leads the download
 // (role=listener, app WORK-47): a subtitle listener beside the player.
 static constexpr std::string_view kPassengerRole = "role=listener";
+// A passenger the film waits for asks for what it finds missing (app BUG-831,
+// DEC-1080).
+static constexpr std::string_view kPassengerNeed = "need=1";
 
 // Parse URL target: /stream/{torrentId}/{fileIndex}?token=XXX[&role=listener]
 struct ParsedTarget {
@@ -169,6 +172,7 @@ struct ParsedTarget {
     int file_index;
     std::string token;
     bool passenger = false;
+    bool need = false;
 };
 
 static std::optional<ParsedTarget> parse_target(const std::string& target) {
@@ -204,7 +208,9 @@ static std::optional<ParsedTarget> parse_target(const std::string& target) {
     for (std::size_t from = 0; from <= query.size();) {
         auto amp = query.find('&', from);
         auto to = amp == std::string::npos ? query.size() : amp;
-        if (std::string_view(query).substr(from, to - from) == kPassengerRole) pt.passenger = true;
+        auto param = std::string_view(query).substr(from, to - from);
+        if (param == kPassengerRole) pt.passenger = true;
+        if (param == kPassengerNeed) pt.need = true;
         from = to + 1;
     }
 
@@ -352,6 +358,7 @@ void HttpRangeServer::stop() {
     {
         std::unique_lock lock(callback_mu_);
         range_callback_ = nullptr;
+        listener_need_callback_ = nullptr;
     }
     spdlog::info("HttpRangeServer: stopped");
 }
@@ -378,6 +385,11 @@ void HttpRangeServer::set_range_callback(RangeCallback cb) {
     range_callback_ = std::move(cb);
 }
 
+void HttpRangeServer::set_listener_need_callback(RangeCallback cb) {
+    std::unique_lock lock(callback_mu_);
+    listener_need_callback_ = std::move(cb);
+}
+
 int HttpRangeServer::active_connections() const {
     return connections_->active.load();
 }
@@ -385,6 +397,12 @@ int HttpRangeServer::active_connections() const {
 void HttpRangeServer::notify_range(const ByteRange& range, const TorrentId& id, FileIndex fi) {
     std::shared_lock lock(callback_mu_);
     if (range_callback_) range_callback_(range, id, fi);
+}
+
+void HttpRangeServer::notify_listener_need(const ByteRange& range, const TorrentId& id,
+                                           FileIndex fi) {
+    std::shared_lock lock(callback_mu_);
+    if (listener_need_callback_) listener_need_callback_(range, id, fi);
 }
 
 std::uint64_t HttpRangeServer::claim_and_report(const std::string& key, const ByteRange& range,
@@ -851,7 +869,8 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
     auto range_it = req.find(http::field::range);
     // A passenger's GET gets the bytes already here from where it asks, in
     // a row, or at once a 503 to ask again later; it never waits for a
-    // download nor tells the scheduler anything.
+    // download nor moves the scheduler. With need=1, while the film waits
+    // for it, the bytes it finds missing are asked first (app BUG-831).
     if (parsed->passenger && req.method() == http::verb::get) {
         auto asked = parse_range_header(
             range_it == req.end() ? std::string("bytes=0-") : std::string(range_it->value()),
@@ -867,6 +886,10 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
         }
         auto ready = source->ready_bytes(asked->start, asked->end - asked->start + 1);
         if (ready <= 0) {
+            if (parsed->need) {
+                notify_listener_need(in_file(*source, ByteRange{asked->start, asked->end}),
+                                     parsed->torrent_id, parsed->file_index);
+            }
             send_not_yet();
             return;
         }

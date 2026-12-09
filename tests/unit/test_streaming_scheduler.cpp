@@ -703,3 +703,59 @@ TEST_F(StreamingSchedulerSintelTest, SimulateVlcAccessPattern) {
     EXPECT_LT(ph, kExpectedEndPiece);
     EXPECT_GT(sched.active_deadlines(), 0);
 }
+
+// ─── A passenger the film waits for (app BUG-831, DEC-1080) ─────────────────
+
+TEST_F(StreamingSchedulerTest, APassengerNeedAsksNothingWhileOff) {
+    auto sched = make_scheduler();
+
+    EXPECT_TRUE(sched.on_listener_need(ByteRange{30 * kPieceLength, 30 * kPieceLength + 100},
+                                       s_handle)
+                    .empty());
+}
+
+TEST_F(StreamingSchedulerTest, APassengerNeedAsksItsPiecesAndLeavesThePlayerAlone) {
+    SchedulerConfig cfg;
+    cfg.listener_need_pieces = 2;
+    cfg.listener_need_deadline = std::chrono::milliseconds(300);
+    auto sched = make_scheduler(cfg);
+
+    EXPECT_EQ(sched.on_listener_need(ByteRange{30 * kPieceLength + 10, 30 * kPieceLength + 100},
+                                     s_handle),
+              (std::vector<PieceIndex>{30, 31}));
+    EXPECT_EQ(sched.playhead_piece(), mapper_->first_piece());
+    EXPECT_FALSE(sched.is_seek_boosting());
+    // The player's first request is still its first: a new place.
+    EXPECT_TRUE(sched.on_range_request(ByteRange{0, 100}, s_handle));
+    EXPECT_EQ(sched.playhead_piece(), 0);
+}
+
+TEST_F(StreamingSchedulerTest, APassengerNeedLeavesOutThePlayersDeadlines) {
+    SchedulerConfig cfg;
+    cfg.hot_window_pieces = 5;
+    cfg.lookahead_pieces = 20;
+    cfg.listener_need_pieces = 2;
+    auto sched = make_scheduler(cfg);
+    sched.on_range_request(ByteRange{0, 100}, s_handle);  // deadlines on 0..24
+
+    EXPECT_EQ(sched.on_listener_need(ByteRange{3 * kPieceLength, 3 * kPieceLength + 100},
+                                     s_handle),
+              (std::vector<PieceIndex>{25, 26}));
+}
+
+// libtorrent's deadlines go at a jump of the player (and at the engine's ask
+// first): each read of the passenger asks again.
+TEST_F(StreamingSchedulerTest, APassengerNeedAsksAgainAtEachRead) {
+    SchedulerConfig cfg;
+    cfg.hot_window_pieces = 3;
+    cfg.lookahead_pieces = 2;
+    cfg.seek_boost_pieces = 0;
+    cfg.listener_need_pieces = 2;
+    auto sched = make_scheduler(cfg);
+    const ByteRange passenger{30 * kPieceLength, 30 * kPieceLength + 100};
+    sched.on_range_request(ByteRange{0, 100}, s_handle);
+
+    EXPECT_EQ(sched.on_listener_need(passenger, s_handle), (std::vector<PieceIndex>{30, 31}));
+    sched.on_range_request(ByteRange{10 * kPieceLength, 10 * kPieceLength + 100}, s_handle);
+    EXPECT_EQ(sched.on_listener_need(passenger, s_handle), (std::vector<PieceIndex>{30, 31}));
+}

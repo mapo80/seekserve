@@ -49,6 +49,8 @@ static constexpr int kNumPieces = 48;
 static constexpr std::int64_t kFileSize = std::int64_t{kPieceLength} * kNumPieces;
 static const std::string kPlayer = "/stream/abc123/0?token=testtoken";
 static const std::string kPassenger = "/stream/abc123/0?token=testtoken&role=listener";
+// A passenger the film waits for (app BUG-831, DEC-1080).
+static const std::string kNeedingPassenger = kPassenger + "&need=1";
 
 static std::uint8_t test_byte(std::int64_t pos) {
     return static_cast<std::uint8_t>((pos * 7 + 13) % 256);
@@ -129,6 +131,11 @@ protected:
             std::lock_guard lock(calls_mu_);
             range_starts_.push_back(range.start);
         });
+        server_->set_listener_need_callback(
+            [this](const ByteRange& range, const TorrentId&, FileIndex) {
+                std::lock_guard lock(calls_mu_);
+                need_starts_.push_back(range.start);
+            });
         auto result = server_->start(0);
         ASSERT_TRUE(result.ok()) << result.error().message();
         port_ = result.value();
@@ -153,10 +160,16 @@ protected:
         return range_starts_;
     }
 
-    tcp::socket send_get(const std::string& target, const std::string& range) {
+    std::vector<std::int64_t> need_starts() {
+        std::lock_guard lock(calls_mu_);
+        return need_starts_;
+    }
+
+    tcp::socket send_get(const std::string& target, const std::string& range,
+                         const std::string& method = "GET") {
         tcp::socket socket(client_);
         socket.connect(tcp::endpoint(net::ip::make_address("127.0.0.1"), port_));
-        std::string req = "GET " + target + " HTTP/1.1\r\nHost: 127.0.0.1\r\n";
+        std::string req = method + " " + target + " HTTP/1.1\r\nHost: 127.0.0.1\r\n";
         if (!range.empty()) req += "Range: " + range + "\r\n";
         req += "Connection: close\r\n\r\n";
         net::write(socket, net::buffer(req));
@@ -191,6 +204,7 @@ protected:
 
     std::mutex calls_mu_;
     std::vector<std::int64_t> range_starts_;
+    std::vector<std::int64_t> need_starts_;
 };
 
 // The player waits at piece 3; a listener reads piece 40, far ahead. The
@@ -266,6 +280,55 @@ TEST_F(HttpRangeServerPassengerTest, passengerNeedsTheToken) {
 
     EXPECT_EQ(res.result(), http::status::forbidden);
     EXPECT_TRUE(range_starts().empty());
+}
+
+// While the film waits for it, a passenger that finds nothing asks for the
+// bytes it waits for (need=1), at each read: libtorrent's deadlines go at a
+// jump of the player. Still a 503 at once, and still not the player's.
+TEST_F(HttpRangeServerPassengerTest, aNeedingPassengerAsksForWhatIsMissingAtEachRead) {
+    const auto start = 5 * kPieceLength + 10;
+
+    auto first = get(kNeedingPassenger, bytes(start, 6 * kPieceLength - 1));
+    auto second = get(kNeedingPassenger, bytes(start, 6 * kPieceLength - 1));
+
+    EXPECT_EQ(first.result(), http::status::service_unavailable);
+    EXPECT_EQ(second.result(), http::status::service_unavailable);
+    EXPECT_EQ(need_starts(), (std::vector<std::int64_t>{start, start}));
+    EXPECT_TRUE(range_starts().empty());
+}
+
+TEST_F(HttpRangeServerPassengerTest, aNeedingPassengerWithTheBytesHereAsksNothing) {
+    complete_pieces(0, 0);
+
+    auto res = get(kNeedingPassenger, bytes(0, 100));
+
+    EXPECT_EQ(res.result(), http::status::partial_content);
+    EXPECT_TRUE(need_starts().empty());
+    EXPECT_TRUE(range_starts().empty());
+}
+
+TEST_F(HttpRangeServerPassengerTest, aHeadAsksNothing) {
+    auto socket = send_get(kNeedingPassenger, bytes(0, 100), "HEAD");
+    {
+        ReadDeadline deadline(socket, 3s);
+        net::streambuf head;
+        net::read_until(socket, head, "\r\n\r\n");
+    }
+    std::this_thread::sleep_for(200ms);
+
+    EXPECT_TRUE(need_starts().empty());
+    EXPECT_TRUE(range_starts().empty());
+}
+
+// need=1 means something only for a passenger: the player reads as always.
+TEST_F(HttpRangeServerPassengerTest, needWithoutTheListenerRoleIsAPlayerRead) {
+    complete_pieces(0, 0);
+
+    auto res = get(kPlayer + "&need=1", bytes(0, 100));
+
+    EXPECT_EQ(res.result(), http::status::partial_content);
+    EXPECT_EQ(range_starts(), (std::vector<std::int64_t>{0}));
+    EXPECT_TRUE(need_starts().empty());
 }
 
 } // namespace

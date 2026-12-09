@@ -43,6 +43,18 @@ bool StreamingScheduler::on_range_request(const ByteRange& range, lt::torrent_ha
     return new_place;
 }
 
+std::vector<PieceIndex> StreamingScheduler::on_listener_need(const ByteRange& range,
+                                                             lt::torrent_handle& handle) {
+    std::lock_guard lock(mu_);
+    if (config_.listener_need_pieces <= 0) return {};
+    auto from = std::max(mapper_.map(range).first, mapper_.first_piece());
+    auto pieces = listener_need_pieces(from, mapper_.end_piece(), deadlines_,
+                                       config_.listener_need_pieces, avail_);
+    const auto deadline_ms = static_cast<int>(config_.listener_need_deadline.count());
+    for (auto p : pieces) handle.set_piece_deadline(lt::piece_index_t{p}, deadline_ms);
+    return pieces;
+}
+
 void StreamingScheduler::on_piece_complete(PieceIndex piece) {
     std::lock_guard lock(mu_);
     if (piece >= playhead_piece_) {
@@ -126,6 +138,7 @@ void StreamingScheduler::set_deadlines(lt::torrent_handle& h) {
 
     int deadline_count = 0;
     int budget = config_.deadline_budget;
+    PieceIndex last_with_deadline = playhead_piece_ - 1;
 
     // Hot window: short deadlines (100ms base, +50ms per piece from playhead)
     for (int i = 0; i < hot_size && deadline_count < budget; ++i) {
@@ -136,6 +149,7 @@ void StreamingScheduler::set_deadlines(lt::torrent_handle& h) {
         int deadline_ms = 100 + i * 50;
         h.set_piece_deadline(lt::piece_index_t{p}, deadline_ms);
         ++deadline_count;
+        last_with_deadline = p;
     }
 
     // Lookahead: longer deadlines (2000ms base, +200ms per piece beyond hot).
@@ -154,9 +168,11 @@ void StreamingScheduler::set_deadlines(lt::torrent_handle& h) {
         int deadline_ms = 2000 + i * 200;
         h.set_piece_deadline(lt::piece_index_t{p}, deadline_ms);
         ++deadline_count;
+        last_with_deadline = p;
     }
 
     active_deadlines_ = deadline_count;
+    deadlines_ = PieceWindow{playhead_piece_, last_with_deadline + 1};
 }
 
 void StreamingScheduler::evaluate_mode_switch(const lt::torrent_status& status) {

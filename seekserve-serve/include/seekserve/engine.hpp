@@ -182,6 +182,10 @@ private:
         // piece asked first (app BUG-246, DEC-670), so many times so far.
         std::unique_ptr<WaitFocusWatch> wait_focus;
         int wait_kicks = 0;
+        // A passenger waiting while the film waits got its pieces asked
+        // (app BUG-831, DEC-1080), so many times so far.
+        int listener_needs = 0;
+        PieceIndex listener_need_logged = -1;
         // Since when the piece a reader waits for got no block (DEC-661).
         WaitPieceWatch wait_watch;
         FileIndex selected_file{-1};  // the reader's file
@@ -196,6 +200,7 @@ private:
     // A range request or a reader's progress on a stream of file `fi` of
     // `id`, from the engine's server or from a share.
     void on_stream_range(const ByteRange& range, const TorrentId& id, FileIndex fi);
+    void on_listener_need(const ByteRange& range, const TorrentId& id, FileIndex fi);
     // A reader that starts or jumps far at byte `offset`: its first bytes
     // come first (app BUG-228, DEC-656). Called with mu_ held.
     void begin_startup_focus(TorrentState& state, lt::torrent_handle& handle,

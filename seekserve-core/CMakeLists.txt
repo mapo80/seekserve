@@ -11,6 +11,7 @@ add_library(seekserve-core STATIC
     src/piece_reader.cpp
     src/wait_piece.cpp
     src/wait_focus.cpp
+    src/listener_need.cpp
     src/peer_share.cpp
     src/peer_share_plugin.cpp
     src/upload_tap.cpp

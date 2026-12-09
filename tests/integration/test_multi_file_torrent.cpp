@@ -765,6 +765,74 @@ TEST_F(MultiFileTorrent, AReaderStuckOnAPieceGetsItAskedFirstAgainAndAgain) {
     reader.join();
 }
 
+// While the film waits for a passenger, a passenger read that finds nothing
+// asks for its pieces (app BUG-831, DEC-1080): on the app's phone the piece a
+// listener waited for came 134 s later, asked by nobody. Here a piece takes
+// about 8 s, and the file's last one comes first; the player's position and
+// requests stay as they were.
+TEST_F(MultiFileTorrent, APassengerThatNeedsBytesGetsThemAskedWithoutMovingThePlayer) {
+    LoopbackSocks5 proxy;
+    ASSERT_NE(proxy.port(), 0);
+    proxy.limit_download(kPiece / 8);
+    auto seeder = start_seeder();
+    auto config = engine_config(proxy.port());
+    config.scheduler.listener_need_pieces = 1;
+    config.scheduler.listener_need_deadline = std::chrono::milliseconds(0);
+    SeekServeEngine engine(config);
+    ASSERT_TRUE(engine.start_server());
+
+    const TorrentId id = add(engine, *seeder);
+    const FileIndex e02 = index_of(engine, id, kE02);
+    ASSERT_GE(e02, 0);
+    ASSERT_TRUE(engine.select_file(id, e02));
+    auto url = engine.get_stream_url(id, e02);
+    ASSERT_TRUE(url);
+    const auto before = status_of(engine, id);
+    EXPECT_EQ(before.value("listener_needs", -1), 0) << before.dump();
+
+    const std::size_t size = seeded(kE02).size();
+    const std::string passenger = url.value() + "&role=listener&need=1";
+    const std::string last = "bytes=" + std::to_string(size - 100) + "-" + std::to_string(size - 1);
+    ASSERT_EQ(http_status(passenger, last), 503) << "the end of the file came too soon";
+    EXPECT_TRUE(wait_for([&] { return status_of(engine, id).value("listener_needs", 0) >= 1; }))
+        << engine.get_status_json(id);
+    EXPECT_TRUE(wait_for([&] { return http_status(passenger, last) == 206; }))
+        << engine.get_status_json(id);
+
+    const auto after = status_of(engine, id);
+    EXPECT_EQ(after.value("playhead_piece", -1), before.value("playhead_piece", -2))
+        << after.dump();
+    EXPECT_EQ(after.value("range_requests", -1), before.value("range_requests", -2))
+        << after.dump();
+    proxy.limit_download(0);
+}
+
+// Without need=1 a passenger stays a passenger: nothing asked (app DEC-925).
+TEST_F(MultiFileTorrent, APassengerWithoutNeedAsksNothing) {
+    LoopbackSocks5 proxy;
+    ASSERT_NE(proxy.port(), 0);
+    proxy.limit_download(kPiece / 8);
+    auto seeder = start_seeder();
+    auto config = engine_config(proxy.port());
+    config.scheduler.listener_need_pieces = 1;
+    SeekServeEngine engine(config);
+    ASSERT_TRUE(engine.start_server());
+
+    const TorrentId id = add(engine, *seeder);
+    const FileIndex e02 = index_of(engine, id, kE02);
+    ASSERT_GE(e02, 0);
+    ASSERT_TRUE(engine.select_file(id, e02));
+    auto url = engine.get_stream_url(id, e02);
+    ASSERT_TRUE(url);
+
+    const std::size_t size = seeded(kE02).size();
+    const std::string last = "bytes=" + std::to_string(size - 100) + "-" + std::to_string(size - 1);
+    ASSERT_EQ(http_status(url.value() + "&role=listener", last), 503);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_EQ(status_of(engine, id).value("listener_needs", -1), 0) << engine.get_status_json(id);
+    proxy.limit_download(0);
+}
+
 // select_file is one selection: selecting another file takes the first one
 // out, and what it had stays where it was. A torrent that wants two files,
 // one for the player and one that downloads behind it, asks for them with

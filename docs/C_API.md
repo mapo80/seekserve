@@ -49,6 +49,12 @@ libtorrent asks a peer for a piece with a deadline only while the peer's queue i
 through Tor the queue of pieces not due can keep it from being asked at all. The status says
 `wait_kicks`, how many times that happened.
 
+`listener_need_pieces` (default 0 = never) and `listener_need_deadline_ms` (default 0; app
+BUG-831): while the film waits for a passenger, a passenger read with `need=1` that finds
+nothing asks for its first so many missing pieces, outside the player's deadlines, with that
+deadline, again at each such read (`HTTP_RANGE_SPEC.md`). The status says `listener_needs`,
+how many reads asked.
+
 `piece_cache_bytes` (default 16 MB): a piece that arrives during a stream is read through
 libtorrent, which has it before it is written to the file (app BUG-236); a stream keeps so
 many bytes of such pieces for its next chunks, always at least one piece.
