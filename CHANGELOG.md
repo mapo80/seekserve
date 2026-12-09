@@ -57,8 +57,11 @@ first; `MultiFileTorrent.APassengerWithoutNeedAsksNothing`. The native library c
   `SsSubtitleHost.position`, the position reporter, the seek bar, the ±10 s buttons, the unstick and the error
   recovery read it. A seek while the stream opens again opens it again instead of queuing behind it.
 - **`SsPositionReporter` loses `startAt` and `restartAt`** (now in the timeline): the reporter is fed what counts.
+- **A reopen during another keeps what the first took** (`26a8a33`, `SsReopenMemory`): until the new file is loaded the
+  stopped player says paused and automatic tracks, and a second reopen (two +10 s close together) opened paused and
+  lost an external or no subtitle. The seek bar's cursor stays at the start while the length is not known.
 
-Tests: 156 in `flutter_seekserve_ui`. Dart only: the native library is unchanged, and so is the version number.
+Tests: 160 in `flutter_seekserve_ui`. Dart only: the native library is unchanged, and so is the version number.
 
 ## 0.3.0 - 2026-11-28
 
