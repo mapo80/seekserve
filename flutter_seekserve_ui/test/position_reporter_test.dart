@@ -15,10 +15,8 @@ void main() {
 
   SsPositionReporter reporter({
     Duration interval = const Duration(seconds: 5),
-    Duration startAt = Duration.zero,
   }) => SsPositionReporter(
     interval: interval,
-    startAt: startAt,
     elapsed: () => now,
     onPosition: (position, duration) => told.add((position, duration)),
   );
@@ -79,46 +77,6 @@ void main() {
     final r = reporter()..update(duration: film);
     r.flush();
     expect(told, isEmpty);
-  });
-
-  test('a video that starts from a saved point never says "0:00" while it '
-      'is still getting there', () {
-    final r = reporter(startAt: minute * 23)..update(duration: film);
-    // The player's first word, before it is at the saved point.
-    r.update(position: Duration.zero);
-    r.flush();
-    expect(told, isEmpty);
-    now += const Duration(seconds: 30);
-    r.update(position: Duration.zero);
-    expect(told, isEmpty);
-    // There: from here on every point counts, also an earlier one the user
-    // went back to.
-    r.update(position: minute * 23);
-    play(r, minute * 23, 5);
-    expect(told.last, (minute * 23 + const Duration(seconds: 5), film));
-    r.update(position: Duration.zero);
-    r.flush();
-    expect(told.last, (Duration.zero, film));
-  });
-
-  test('a jump that opens the stream again never says "0:00" while it is '
-      'getting there: asked at once, it says the last real point', () {
-    final r = reporter()..update(duration: film);
-    r.update(position: Duration.zero);
-    play(r, Duration.zero, 7);
-    expect(told.last, (const Duration(seconds: 5), film));
-    // The user jumps to 50:00 while the video waits for data: the player
-    // opens the stream again there, and says "0:00" first.
-    r.restartAt(minute * 50);
-    now += const Duration(seconds: 20);
-    r.update(position: Duration.zero);
-    expect(told, hasLength(1));
-    r.flush();
-    expect(told.last, (const Duration(seconds: 7), film));
-    // There.
-    r.update(position: minute * 50);
-    r.flush();
-    expect(told.last, (minute * 50, film));
   });
 
   test('a paused video says nothing more, and a new length goes with the '

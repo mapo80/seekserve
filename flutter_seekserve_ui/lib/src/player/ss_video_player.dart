@@ -19,6 +19,7 @@ import 'ss_player_diagnostics.dart';
 import 'ss_player_recovery.dart';
 import 'ss_player_unstick.dart';
 import 'ss_player_status_bar.dart';
+import 'ss_player_timeline.dart';
 import 'ss_position_reporter.dart';
 import 'ss_strings.dart';
 import 'ss_subtitle_choice.dart';
@@ -237,6 +238,10 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
   /// [SsVideoPlayer.onPosition].
   SsPositionReporter? _positions;
 
+  /// Where the current [_player] is, without the zeros of a stream opened
+  /// again (app BUG-835, BUG-836).
+  SsPlayerTimeline? _timeline;
+
   @override
   void initState() {
     super.initState();
@@ -314,9 +319,12 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
     _watch = diagnostics == null
         ? null
         : SsPlayerWatch(diagnostics, _player!, _videoController!);
+    final timeline = _timeline = SsPlayerTimeline(
+      startAt: widget.initialPosition,
+    );
     // Turned off by the host as «None», not as the person's choice (app DEC-1015).
     _subtitleHost = ssNewSubtitleHost(
-      _PlayerSubtitlePort(_player!),
+      _PlayerSubtitlePort(_player!, timeline),
       onTurnedOff: () => widget.onExtraSubtitleCleared?.call(),
       onHost: widget.onSubtitleHost,
     );
@@ -330,7 +338,7 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
     });
     unawaited(_putBackSubtitle(_player!));
     final watch = _watch;
-    _unstick = _unstickFor(url, _player!, _videoController!, watch);
+    _unstick = _unstickFor(url, _player!, _videoController!, watch, timeline);
 
     // A new player starts again from the initial position: what the one
     // before said no longer counts.
@@ -338,12 +346,13 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
         ? null
         : SsPositionReporter(
             interval: widget.positionInterval,
-            startAt: widget.initialPosition,
             onPosition: (position, duration) =>
                 widget.onPosition?.call(position, duration),
           );
     _positions = positions;
-    _player!.stream.position.listen((p) {
+    _player!.stream.position.listen(timeline.heardPosition);
+    _player!.stream.duration.listen(timeline.heardDuration);
+    timeline.positions.listen((p) {
       positions?.update(position: p);
       // The video moved on after an error: the error was not the end of
       // it, such as a hardware decoder that did not open (app BUG-279).
@@ -351,7 +360,7 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
         setState(() => _error = '');
       }
     });
-    _player!.stream.duration.listen((d) => positions?.update(duration: d));
+    timeline.durations.listen((d) => positions?.update(duration: d));
     _player!.stream.completed.listen((completed) {
       if (completed && mounted) widget.onCompleted?.call();
     });
@@ -402,6 +411,7 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
     Player player,
     VideoController video,
     SsPlayerWatch? watch,
+    SsPlayerTimeline timeline,
   ) {
     final after = widget.unstickAfter;
     final platform = player.platform;
@@ -416,14 +426,8 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
       onStuck: () {
         if (!mounted || !identical(player, _player)) return;
         watch?.unstuck();
-        // A player that has not told its position yet stands where it
-        // opened.
-        final position = player.state.position;
-        unawaited(
-          _reopenAt(
-            position > Duration.zero ? position : widget.initialPosition,
-          ),
-        );
+        // Where the player is or, while it gets there, where it goes.
+        unawaited(_reopenAt(timeline.position));
       },
       onGoing: () {
         if (mounted && identical(player, _player)) watch?.going();
@@ -446,6 +450,8 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
     _tracks = null;
     _subtitleHost?.dispose();
     _subtitleHost = null;
+    _timeline?.dispose();
+    _timeline = null;
     final player = _player;
     final watch = _watch;
     _watch = null;
@@ -480,15 +486,19 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
   /// server sees the connection close, and a new request asks for [target].
   Future<void> _reopenAt(Duration target) async {
     final player = _player;
-    if (player == null || !mounted) return;
+    final timeline = _timeline;
+    if (player == null || timeline == null || !mounted) return;
     final audio = player.state.track.audio;
     final subtitle = player.state.track.subtitle;
     final play = player.state.playing;
-    _positions?.restartAt(target);
+    // open() stops the player first: its zeros are not a point it was at.
+    final reopen = timeline.reopen(target);
     try {
       await player.open(Media(widget.streamUrl, start: target), play: play);
     } on AssertionError {
       return; // disposed meanwhile
+    } finally {
+      timeline.opened(reopen);
     }
     if (!mounted || !identical(player, _player)) return;
     await _restoreTracks(player, audio, subtitle);
@@ -601,6 +611,7 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
   Widget _buildControls(VideoState state) {
     return _PlayerOverlay(
       player: state.widget.controller.player,
+      timeline: _timeline!,
       torrentStatus: widget.torrentStatus,
       error: _error,
       isFullscreen: widget.isFullscreen,
@@ -697,6 +708,9 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
 /// Tap anywhere to show/hide. Auto-hides after 4 seconds of inactivity.
 class _PlayerOverlay extends StatefulWidget {
   final Player player;
+
+  /// Where [player] is, for the seek bar and the ±10 s buttons.
+  final SsPlayerTimeline timeline;
   final TorrentStatus? torrentStatus;
   final String error;
   final bool isFullscreen;
@@ -726,6 +740,7 @@ class _PlayerOverlay extends StatefulWidget {
 
   const _PlayerOverlay({
     required this.player,
+    required this.timeline,
     this.torrentStatus,
     this.error = '',
     this.isFullscreen = false,
@@ -768,6 +783,9 @@ class _PlayerOverlayState extends State<_PlayerOverlay> {
   static const _pause = IconData(0xe47c, fontFamily: 'MaterialIcons');
   static const _replay10 = IconData(0xe524, fontFamily: 'MaterialIcons');
   static const _forward10 = IconData(0xe2c5, fontFamily: 'MaterialIcons');
+
+  /// What the ±10 s buttons jump.
+  static const _skipStep = Duration(seconds: 10);
   static const _audiotrack = IconData(0xe0b6, fontFamily: 'MaterialIcons');
   static const _subtitles = IconData(0xe619, fontFamily: 'MaterialIcons');
 
@@ -794,7 +812,10 @@ class _PlayerOverlayState extends State<_PlayerOverlay> {
 
   void _seekTo(Duration target) {
     final reopen = widget.onReopenAt;
-    if (reopen != null && widget.player.state.buffering) {
+    // A stream being opened again is not buffering for media_kit, but a
+    // seek would queue behind it.
+    final waits = widget.player.state.buffering || widget.timeline.isReopening;
+    if (reopen != null && waits) {
       unawaited(reopen(target));
     } else {
       widget.player.seek(target);
@@ -1136,12 +1157,12 @@ class _PlayerOverlayState extends State<_PlayerOverlay> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: StreamBuilder<Duration>(
-        stream: widget.player.stream.position,
-        initialData: widget.player.state.position,
+        stream: widget.timeline.positions,
+        initialData: widget.timeline.position,
         builder: (ctx, posSnap) {
           return StreamBuilder<Duration>(
-            stream: widget.player.stream.duration,
-            initialData: widget.player.state.duration,
+            stream: widget.timeline.durations,
+            initialData: widget.timeline.duration,
             builder: (ctx, durSnap) {
               final duration = durSnap.data ?? Duration.zero;
               final position = _scrubTarget ?? posSnap.data ?? Duration.zero;
@@ -1205,41 +1226,23 @@ class _PlayerOverlayState extends State<_PlayerOverlay> {
       stream: widget.player.stream.playing,
       initialData: widget.player.state.playing,
       builder: (ctx, snap) {
-        return StreamBuilder<Duration>(
-          stream: widget.player.stream.position,
-          initialData: widget.player.state.position,
-          builder: (ctx, posSnap) {
-            final position = posSnap.data ?? Duration.zero;
-            return StreamBuilder<Duration>(
-              stream: widget.player.stream.duration,
-              initialData: widget.player.state.duration,
-              builder: (ctx, durSnap) {
-                final duration = durSnap.data ?? Duration.zero;
-                return Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SsIconButton(
-                      icon: _replay10,
-                      color: const Color(0xFFFFFFFF),
-                      onPressed: () {
-                        final t = position - const Duration(seconds: 10);
-                        _seekTo(t < Duration.zero ? Duration.zero : t);
-                      },
-                    ),
-                    _playButton(32),
-                    SsIconButton(
-                      icon: _forward10,
-                      color: const Color(0xFFFFFFFF),
-                      onPressed: () {
-                        final t = position + const Duration(seconds: 10);
-                        _seekTo(t > duration ? duration : t);
-                      },
-                    ),
-                  ],
-                );
-              },
-            );
-          },
+        // Counted from where the player is, or goes while it gets there
+        // (app BUG-836): two taps are two.
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SsIconButton(
+              icon: _replay10,
+              color: const Color(0xFFFFFFFF),
+              onPressed: () => _seekTo(widget.timeline.skip(-_skipStep)),
+            ),
+            _playButton(32),
+            SsIconButton(
+              icon: _forward10,
+              color: const Color(0xFFFFFFFF),
+              onPressed: () => _seekTo(widget.timeline.skip(_skipStep)),
+            ),
+          ],
         );
       },
     );
@@ -1248,12 +1251,14 @@ class _PlayerOverlayState extends State<_PlayerOverlay> {
 
 /// [SsSubtitlePort] over a media_kit [Player].
 class _PlayerSubtitlePort implements SsSubtitlePort {
-  _PlayerSubtitlePort(this._player);
+  _PlayerSubtitlePort(this._player, this._timeline);
 
   final Player _player;
+  final SsPlayerTimeline _timeline;
 
+  /// Not the zeros of a stream opened again (app BUG-835).
   @override
-  Stream<Duration> get position => _player.stream.position;
+  Stream<Duration> get position => _timeline.positions;
 
   @override
   bool get playing => _player.state.playing;
