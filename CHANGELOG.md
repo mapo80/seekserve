@@ -45,7 +45,20 @@ first; `MultiFileTorrent.APassengerWithoutNeedAsksNothing`. The native library c
   subtitles. `onSubtitleTracks` now waits, as `onAudioTracks` did, for a real video or audio track
   (`ssSubtitleTracksToTell`); a loaded file without subtitles still says so with an empty list.
 
-Tests: 144 in `flutter_seekserve_ui`. Dart only: the native library is unchanged, and so is the version number.
+### Fixed — The player's zeros while it opens the stream again
+
+#### `flutter_seekserve_ui`
+
+- **`SsPlayerTimeline`: where the player is, without the zeros of a stream opened again** (app BUG-835, BUG-836;
+  `83b44eb`). media_kit's `open()` first stops the player, which says position 0 and length 0 before the new file is
+  loaded; the subtitle host passed that 0 on as a jump to the beginning, and the ±10 s buttons counted from it (+10 s
+  went to 0:00). The timeline passes on what the player says except those zeros, the late points of the old file and
+  the 0:00 before a resumed film got to its starting point; meanwhile its `position` is where the player goes.
+  `SsSubtitleHost.position`, the position reporter, the seek bar, the ±10 s buttons, the unstick and the error
+  recovery read it. A seek while the stream opens again opens it again instead of queuing behind it.
+- **`SsPositionReporter` loses `startAt` and `restartAt`** (now in the timeline): the reporter is fed what counts.
+
+Tests: 156 in `flutter_seekserve_ui`. Dart only: the native library is unchanged, and so is the version number.
 
 ## 0.3.0 - 2026-11-28
 
