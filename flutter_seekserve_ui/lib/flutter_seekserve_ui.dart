@@ -46,6 +46,7 @@ export 'src/player/ss_player_status_bar.dart';
 export 'src/player/ss_player_unstick.dart';
 export 'src/player/ss_position_reporter.dart';
 export 'src/player/ss_player_timeline.dart';
+export 'src/player/ss_reopen_memory.dart';
 export 'src/player/ss_seek_controls.dart';
 export 'src/player/ss_strings.dart';
 export 'src/player/ss_subtitle_choice.dart';

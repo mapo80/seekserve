@@ -20,6 +20,7 @@ import 'ss_player_recovery.dart';
 import 'ss_player_unstick.dart';
 import 'ss_player_status_bar.dart';
 import 'ss_player_timeline.dart';
+import 'ss_reopen_memory.dart';
 import 'ss_position_reporter.dart';
 import 'ss_strings.dart';
 import 'ss_subtitle_choice.dart';
@@ -241,6 +242,9 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
   /// Where the current [_player] is, without the zeros of a stream opened
   /// again (app BUG-835, BUG-836).
   SsPlayerTimeline? _timeline;
+
+  /// What a stream opened again keeps of the player before it.
+  final _reopenKeeps = SsReopenMemory<({AudioTrack audio, SubtitleTrack subtitle, bool play})>();
 
   @override
   void initState() {
@@ -488,9 +492,12 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
     final player = _player;
     final timeline = _timeline;
     if (player == null || timeline == null || !mounted) return;
-    final audio = player.state.track.audio;
-    final subtitle = player.state.track.subtitle;
-    final play = player.state.playing;
+    // During another reopen the player is stopped: what that one took.
+    final (:audio, :subtitle, :play) = _reopenKeeps.take((
+      audio: player.state.track.audio,
+      subtitle: player.state.track.subtitle,
+      play: player.state.playing,
+    ), reopening: timeline.isReopening);
     // open() stops the player first: its zeros are not a point it was at.
     final reopen = timeline.reopen(target);
     try {
@@ -609,9 +616,12 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
   }
 
   Widget _buildControls(VideoState state) {
+    // None only between two players, or after dispose.
+    final timeline = _timeline;
+    if (timeline == null) return const SizedBox.shrink();
     return _PlayerOverlay(
       player: state.widget.controller.player,
-      timeline: _timeline!,
+      timeline: timeline,
       torrentStatus: widget.torrentStatus,
       error: _error,
       isFullscreen: widget.isFullscreen,
@@ -1167,9 +1177,11 @@ class _PlayerOverlayState extends State<_PlayerOverlay> {
               final duration = durSnap.data ?? Duration.zero;
               final position = _scrubTarget ?? posSnap.data ?? Duration.zero;
               final maxMs = duration.inMilliseconds.toDouble();
-              final posMs = position.inMilliseconds
-                  .toDouble()
-                  .clamp(0.0, maxMs > 0 ? maxMs : 1.0);
+              // At the start while the length is not known, even for a
+              // film resumed further on.
+              final posMs = maxMs > 0
+                  ? position.inMilliseconds.toDouble().clamp(0.0, maxMs)
+                  : 0.0;
 
               return Row(
                 children: [
