@@ -78,6 +78,12 @@ public:
     // stays whole for it until it reads the files again. The torrent leaves
     // its peers while it checks, then downloads what is missing.
     Result<void> recheck_torrent(const TorrentId& id);
+    // Takes the trackers of `urls` away from a torrent (app SEC-33, BUG-868):
+    // from the torrent, from the URI the engine keeps for it and, at once,
+    // from its resume data, so neither way back at the next start brings
+    // them. Trackers compare as tracker_list.hpp says; the others stay.
+    // errc::torrent_not_found for a torrent the engine does not have.
+    Result<void> remove_trackers(const TorrentId& id, const std::vector<std::string>& urls);
 
     // File management
     Result<std::vector<FileInfo>> list_files(const TorrentId& id);
@@ -266,7 +272,10 @@ private:
     // an alert and goes into the cache database. A no-op when switched off.
     // By handle where an alert has it: the session manager may not know
     // the id yet while the torrent is still being added.
-    void request_resume_data(const lt::torrent_handle& handle, bool flush_to_disk = false);
+    // `even_if_unchanged`: without libtorrent's only_if_modified, for a change
+    // the engine wants kept whatever libtorrent thinks of it.
+    void request_resume_data(const lt::torrent_handle& handle, bool flush_to_disk = false,
+                             bool even_if_unchanged = false);
     void request_resume_data(const TorrentId& id, bool flush_to_disk = false);
     void request_all_resume_data(bool flush_to_disk = false);
     // One request was answered, with data or with nothing to write.

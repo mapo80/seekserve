@@ -3,6 +3,7 @@
 #include "seekserve/auth_utils.hpp"
 #include "seekserve/file_source.hpp"
 #include "read_numbers.hpp"
+#include "seekserve/tracker_list.hpp"
 #include "seekserve/wait_piece.hpp"
 
 #include <spdlog/spdlog.h>
@@ -482,6 +483,43 @@ Result<void> SeekServeEngine::recheck_torrent(const TorrentId& id) {
     }
     handle.force_recheck();
     spdlog::info("Engine: recheck of torrent {}", id);
+    return {};
+}
+
+Result<void> SeekServeEngine::remove_trackers(const TorrentId& id,
+                                              const std::vector<std::string>& urls) {
+    auto handle = sessions_->get_handle(id);
+    if (!handle.is_valid()) {
+        return make_error_code(errc::torrent_not_found);
+    }
+    if (urls.empty()) return {};
+
+    std::size_t removed = 0;
+    try {
+        auto current = handle.trackers();
+        std::vector<lt::announce_entry> kept;
+        for (const auto& tracker : current) {
+            if (!tracker_listed(tracker.url, urls)) kept.push_back(tracker);
+        }
+        removed = current.size() - kept.size();
+        // A paused torrent announces nothing; a running one announces to the
+        // trackers left, as it would anyway.
+        if (removed > 0) handle.replace_trackers(kept);
+    } catch (const std::exception& e) {
+        // The torrent left the session meanwhile.
+        spdlog::debug("Engine: no trackers to take away: {}", e.what());
+        return make_error_code(errc::torrent_not_found);
+    }
+
+    // The URI is the way back when the resume data cannot be read.
+    for (const auto& [saved, uri] : cache_->list_torrent_uris()) {
+        if (saved != id) continue;
+        auto clean = magnet_without_trackers(uri, urls);
+        if (clean != uri) cache_->save_torrent_uri(id, clean);
+    }
+    // Whether or not libtorrent counts it as a change, it is written now.
+    request_resume_data(handle, false, true);
+    spdlog::info("Engine: {} tracker(s) taken away from torrent {}", removed, id);
     return {};
 }
 
@@ -1436,12 +1474,14 @@ void SeekServeEngine::request_resume_data(const TorrentId& id, bool flush_to_dis
     request_resume_data(sessions_->get_handle(id), flush_to_disk);
 }
 
-void SeekServeEngine::request_resume_data(const lt::torrent_handle& handle, bool flush_to_disk) {
+void SeekServeEngine::request_resume_data(const lt::torrent_handle& handle, bool flush_to_disk,
+                                          bool even_if_unchanged) {
     if (!config_.session.resume_data || !handle.is_valid()) return;
 
     // With the info dictionary, so the files are known at the next start;
     // only if something changed, so an idle torrent is not written again.
-    auto flags = lt::torrent_handle::save_info_dict | lt::torrent_handle::only_if_modified;
+    auto flags = lt::torrent_handle::save_info_dict;
+    if (!even_if_unchanged) flags |= lt::torrent_handle::only_if_modified;
     if (flush_to_disk) flags |= lt::torrent_handle::flush_disk_cache;
 
     {

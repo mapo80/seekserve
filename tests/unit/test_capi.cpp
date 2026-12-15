@@ -489,6 +489,37 @@ TEST_F(CApiTest, RecheckTorrentNotFound) {
     ss_engine_destroy(engine);
 }
 
+TEST_F(CApiTest, RemoveTrackersNullArgs) {
+    EXPECT_EQ(ss_remove_trackers(nullptr, "abc", "[]"), SS_ERR_INVALID_ARG);
+    auto* fake = reinterpret_cast<SeekServeEngine*>(0x1);
+    EXPECT_EQ(ss_remove_trackers(fake, nullptr, "[]"), SS_ERR_INVALID_ARG);
+    EXPECT_EQ(ss_remove_trackers(fake, "abc", nullptr), SS_ERR_INVALID_ARG);
+}
+
+TEST_F(CApiTest, RemoveTrackersNotFound) {
+    auto config = make_config();
+    SeekServeEngine* engine = ss_engine_create(config.c_str());
+    ASSERT_NE(engine, nullptr);
+
+    EXPECT_EQ(ss_remove_trackers(engine, "nonexistent", R"(["http://127.0.0.1:3/announce"])"),
+              SS_ERR_NOT_FOUND);
+
+    ss_engine_destroy(engine);
+}
+
+// The list is a JSON array of strings, or nothing changes.
+TEST_F(CApiTest, RemoveTrackersRefusesAListThatIsNotOne) {
+    auto config = make_config();
+    SeekServeEngine* engine = ss_engine_create(config.c_str());
+    ASSERT_NE(engine, nullptr);
+
+    for (const char* list : {"", "{", R"({"a":1})", R"(["ok", 2])", "\"x\""}) {
+        EXPECT_EQ(ss_remove_trackers(engine, "nonexistent", list), SS_ERR_INVALID_ARG) << list;
+    }
+
+    ss_engine_destroy(engine);
+}
+
 // A paused torrent started outside the queue runs even when the only queue
 // slot is set, and no network is used (proxy on port 0).
 TEST_F(CApiTest, PauseAndStartTorrentOutsideQueue) {

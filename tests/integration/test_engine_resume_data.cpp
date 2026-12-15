@@ -469,6 +469,111 @@ TEST_F(EngineResumeDataTest, ATorrentStillWithoutMetadataComesBackTheSame) {
     EXPECT_TRUE(stored(id).empty());
 }
 
+// The trackers a client takes away from a torrent (app SEC-33, BUG-868):
+// gone from the torrent, from the resume data and from the URI the engine
+// keeps, so neither way back brings them. A magnet without metadata; every
+// tracker on loopback, behind the closed proxy.
+constexpr const char* kTrackerMagnet =
+    "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+    "&tr=http%3A%2F%2F127.0.0.1%3A2%2Fsource"
+    "&tr=http%3A%2F%2F127.0.0.1%3A3%2Fannounce"
+    "&tr=HTTP%3A%2F%2F127.0.0.1%3A4%2Fannounce%2F";
+const std::vector<std::string> kAddedTrackers = {
+    "http://127.0.0.1:3/announce",
+    "http://127.0.0.1:4/announce",
+};
+
+class EngineResumeDataTrackersTest : public EngineResumeDataTest {
+protected:
+    std::string uri_of(const std::string& id) {
+        OfflineCacheManager reader(config_.cache);
+        for (const auto& [saved, uri] : reader.list_torrent_uris()) {
+            if (saved == id) return uri;
+        }
+        return "";
+    }
+
+    static std::vector<std::string> trackers(const std::vector<char>& data) {
+        return decode(data).trackers;
+    }
+};
+
+TEST_F(EngineResumeDataTrackersTest, RemovedTrackersLeaveTheTorrentItsUriAndItsResumeData) {
+    SeekServeEngine engine(config_);
+    auto added = engine.add_torrent(kTrackerMagnet);
+    ASSERT_TRUE(added);
+    const auto id = added.value();
+
+    auto removed = engine.remove_trackers(id, kAddedTrackers);
+
+    ASSERT_TRUE(removed) << removed.error().message();
+    EXPECT_EQ(uri_of(id),
+              "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+              "&tr=http%3A%2F%2F127.0.0.1%3A2%2Fsource");
+    ASSERT_TRUE(wait_for([&] { return !stored(id).empty(); }));
+    EXPECT_EQ(trackers(stored(id)), std::vector<std::string>{"http://127.0.0.1:2/source"});
+}
+
+// A torrent whose resume data cannot be read comes back from its URI: the
+// one written without the trackers.
+TEST_F(EngineResumeDataTrackersTest, ATorrentBackFromItsUriHasNoRemovedTracker) {
+    std::string id;
+    {
+        SeekServeEngine engine(config_);
+        auto added = engine.add_torrent(kTrackerMagnet);
+        ASSERT_TRUE(added);
+        id = added.value();
+        ASSERT_TRUE(engine.remove_trackers(id, kAddedTrackers));
+    }
+    OfflineCacheManager(config_.cache).save_resume_data(id, {});
+    ASSERT_TRUE(stored(id).empty());
+
+    { SeekServeEngine engine(config_); }
+
+    ASSERT_FALSE(stored(id).empty());
+    EXPECT_EQ(trackers(stored(id)), std::vector<std::string>{"http://127.0.0.1:2/source"});
+}
+
+// After a restart from the resume data the trackers stay away.
+TEST_F(EngineResumeDataTrackersTest, ARestartKeepsTheTrackersAway) {
+    std::string id;
+    {
+        SeekServeEngine engine(config_);
+        auto added = engine.add_torrent(kTrackerMagnet);
+        ASSERT_TRUE(added);
+        id = added.value();
+        ASSERT_TRUE(engine.remove_trackers(id, kAddedTrackers));
+    }
+    {
+        SeekServeEngine engine(config_);
+        ASSERT_EQ(engine.list_torrents(), std::vector<std::string>{id});
+        ASSERT_TRUE(engine.pause_torrent(id));
+    }
+    EXPECT_EQ(trackers(stored(id)), std::vector<std::string>{"http://127.0.0.1:2/source"});
+    EXPECT_EQ(uri_of(id),
+              "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+              "&tr=http%3A%2F%2F127.0.0.1%3A2%2Fsource");
+}
+
+TEST_F(EngineResumeDataTrackersTest, AnEmptyListChangesNothing) {
+    SeekServeEngine engine(config_);
+    auto added = engine.add_torrent(kTrackerMagnet);
+    ASSERT_TRUE(added);
+
+    EXPECT_TRUE(engine.remove_trackers(added.value(), {}));
+
+    EXPECT_EQ(uri_of(added.value()), kTrackerMagnet);
+}
+
+TEST_F(EngineResumeDataTrackersTest, AnUnknownTorrentIsNotFound) {
+    SeekServeEngine engine(config_);
+
+    auto removed = engine.remove_trackers("nonexistent", kAddedTrackers);
+
+    ASSERT_FALSE(removed);
+    EXPECT_EQ(removed.error(), make_error_code(errc::torrent_not_found));
+}
+
 // A torrent added again from its resume data keeps the id it was stored
 // under, whatever its hashes say (a hybrid added by its v1 hash, app BUG-71).
 TEST_F(EngineResumeDataTest, ARestoredTorrentKeepsTheIdItHad) {

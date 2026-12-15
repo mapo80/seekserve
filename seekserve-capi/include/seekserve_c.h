@@ -150,6 +150,18 @@ __attribute__((visibility("default")))
 ss_error_t ss_recheck_torrent(SeekServeEngine* engine,
                               const char* torrent_id);
 
+/* Takes trackers away from a torrent: trackers_json is a JSON array of
+ * tracker addresses, compared without case, spaces around them or a `/` at
+ * the end. They go from the torrent, from the address the engine keeps for
+ * it and from its resume data, so the next start does not bring them back;
+ * every other tracker stays. SS_ERR_INVALID_ARG for a list that is not an
+ * array of strings (nothing changes), SS_ERR_NOT_FOUND for a torrent the
+ * engine does not have. */
+__attribute__((visibility("default")))
+ss_error_t ss_remove_trackers(SeekServeEngine* engine,
+                              const char* torrent_id,
+                              const char* trackers_json);
+
 __attribute__((visibility("default")))
 ss_error_t ss_list_torrents(SeekServeEngine* engine,
                             char** out_json);

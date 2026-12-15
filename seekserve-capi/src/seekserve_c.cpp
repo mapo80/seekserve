@@ -284,6 +284,24 @@ ss_error_t ss_recheck_torrent(SeekServeEngine* engine, const char* torrent_id) {
     });
 }
 
+ss_error_t ss_remove_trackers(SeekServeEngine* engine, const char* torrent_id,
+                              const char* trackers_json) {
+    if (!engine || !torrent_id || !trackers_json) return SS_ERR_INVALID_ARG;
+
+    auto list = json::parse(trackers_json, nullptr, /*allow_exceptions=*/false);
+    if (!list.is_array()) return SS_ERR_INVALID_ARG;
+    std::vector<std::string> urls;
+    for (const auto& item : list) {
+        if (!item.is_string()) return SS_ERR_INVALID_ARG;
+        urls.push_back(item.get<std::string>());
+    }
+
+    return guarded("ss_remove_trackers", [&]() -> ss_error_t {
+        auto result = engine->remove_trackers(torrent_id, urls);
+        return result ? SS_OK : map_error(result.error());
+    });
+}
+
 ss_error_t ss_list_torrents(SeekServeEngine* engine, char** out_json) {
     if (!engine || !out_json) return SS_ERR_INVALID_ARG;
 

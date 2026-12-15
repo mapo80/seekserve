@@ -71,7 +71,7 @@ The SDK ships with three Flutter packages:
 - **HTTP Range streaming** (RFC 7233) — 200 OK, 206 Partial Content, 416 Range Not Satisfiable
 - **Intelligent piece scheduler** — hot window, lookahead, seek boost, adaptive mode switching
 - **Multi-file torrent support** — enumerate files, select one for streaming, correct per-file byte mapping; two wanted files per torrent (`ss_set_wanted_files`: the reader's first, one more behind it)
-- **Torrent control** — pause, resume into the download queue or start outside it for streaming, force reannounce, recheck the pieces on disk, list torrents
+- **Torrent control** — pause, resume into the download queue or start outside it for streaming, force reannounce, recheck the pieces on disk, take trackers away from a torrent, list torrents
 - **Resume data** — each torrent's resume data kept in the cache database without peer addresses, and torrents restored from it at start (paused, with their metadata)
 - **Proxy** — a SOCKS5 proxy for every peer and tracker connection (`proxy_*` config keys, `ss_set_proxy`); a CA file for HTTPS trackers (`ca_cert_file`)
 - **libtorrent patch** — `patches/libtorrent/0001-part-file-export-a-slot-without-this-file.patch`, applied by CMake: exporting a part-file slot that holds only another file's part no longer fails with "End of file"
@@ -1530,6 +1530,7 @@ ss_error_t ss_resume_torrent(engine, torrent_id);   // back into the download qu
 ss_error_t ss_start_torrent(engine, torrent_id);    // outside the queue, for streaming
 ss_error_t ss_force_reannounce(engine, torrent_id);
 ss_error_t ss_recheck_torrent(engine, torrent_id);  // check the pieces on disk again
+ss_error_t ss_remove_trackers(engine, torrent_id, trackers_json);  // a JSON array; kept away at the next start too
 ss_error_t ss_list_torrents(engine, &out_json);
 
 // Files
