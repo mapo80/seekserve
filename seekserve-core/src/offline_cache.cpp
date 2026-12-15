@@ -351,7 +351,9 @@ void OfflineCacheManager::update_torrent_uri(const TorrentId& id, const std::str
     sqlite3_bind_text(stmt, 1, uri.c_str(), static_cast<int>(uri.size()), SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 2, id.c_str(), static_cast<int>(id.size()), SQLITE_TRANSIENT);
 
-    sqlite3_step(stmt);
+    if (sqlite3_step(stmt) != SQLITE_DONE) {
+        spdlog::error("OfflineCacheManager: URI of {} not updated: {}", id, sqlite3_errmsg(db_));
+    }
     sqlite3_finalize(stmt);
 }
 
