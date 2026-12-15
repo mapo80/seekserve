@@ -14,6 +14,9 @@
   through Tor, and must not leave them on a torrent from a private source. A paused torrent announces nothing; a
   running one announces to the trackers left. `SS_ERR_INVALID_ARG` for a list that is not a JSON array of strings,
   `SS_ERR_NOT_FOUND` for a torrent the engine does not have.
+- The URI is changed in place (`update_torrent_uri`): the torrent keeps its place in the start order, and one removed
+  meanwhile does not come back. The resume data are written again only when something changed. The magnet keys read as
+  trackers are libtorrent's: `tr`, and `tr.` followed by digits or by nothing.
 
 ### Changed — The person's pause takes the wait's panel away
 

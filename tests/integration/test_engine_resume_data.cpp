@@ -555,6 +555,23 @@ TEST_F(EngineResumeDataTrackersTest, ARestartKeepsTheTrackersAway) {
               "&tr=http%3A%2F%2F127.0.0.1%3A2%2Fsource");
 }
 
+// The app calls it at every start for every private torrent: a torrent
+// that has nothing to lose is not written again.
+TEST_F(EngineResumeDataTrackersTest, ASecondCallWritesNothing) {
+    SeekServeEngine engine(config_);
+    auto added = engine.add_torrent(kTrackerMagnet);
+    ASSERT_TRUE(added);
+    const auto id = added.value();
+    ASSERT_TRUE(engine.remove_trackers(id, kAddedTrackers));
+    ASSERT_TRUE(wait_for([&] { return !stored(id).empty(); }));
+    const std::vector<char> marker = {'d', 'e'};
+    OfflineCacheManager(config_.cache).save_resume_data(id, marker);
+
+    ASSERT_TRUE(engine.remove_trackers(id, kAddedTrackers));
+
+    EXPECT_FALSE(wait_for([&] { return stored(id) != marker; }, std::chrono::seconds(2)));
+}
+
 TEST_F(EngineResumeDataTrackersTest, AnEmptyListChangesNothing) {
     SeekServeEngine engine(config_);
     auto added = engine.add_torrent(kTrackerMagnet);

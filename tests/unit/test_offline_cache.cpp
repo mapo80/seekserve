@@ -348,6 +348,35 @@ TEST_F(OfflineCacheTest, ResumeDataSurvivesSavingTheUriAgain) {
     EXPECT_EQ(uris[0].second, "magnet:?xt=urn:btih:abc123&dn=again");
 }
 
+// The URI of a torrent whose trackers went (app SEC-33): only the URI
+// changes, its place in the start order stays, and a torrent removed
+// meanwhile does not come back.
+TEST_F(OfflineCacheTest, UpdatingTheUriKeepsTheOrder) {
+    seekserve::OfflineCacheManager cache(make_config());
+    cache.save_torrent_uri("first", "magnet:?xt=urn:btih:first&tr=a");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));  // added_at is in seconds
+    cache.save_torrent_uri("second", "magnet:?xt=urn:btih:second");
+    auto data = blob({'d', 'e'});
+    cache.save_resume_data("first", data);
+
+    cache.update_torrent_uri("first", "magnet:?xt=urn:btih:first");
+
+    auto uris = cache.list_torrent_uris();
+    ASSERT_EQ(uris.size(), 2u);
+    EXPECT_EQ(uris[0].first, "first");
+    EXPECT_EQ(uris[0].second, "magnet:?xt=urn:btih:first");
+    EXPECT_EQ(uris[1].first, "second");
+    EXPECT_EQ(cache.load_resume_data("first"), data);
+}
+
+TEST_F(OfflineCacheTest, UpdatingTheUriOfATorrentNotThereMakesNoRow) {
+    seekserve::OfflineCacheManager cache(make_config());
+
+    cache.update_torrent_uri("gone", "magnet:?xt=urn:btih:gone");
+
+    EXPECT_TRUE(cache.list_torrent_uris().empty());
+}
+
 TEST_F(OfflineCacheTest, ResumeDataGoesWithTheTorrent) {
     seekserve::OfflineCacheManager cache(make_config());
     cache.save_torrent_uri("abc123", "magnet:?xt=urn:btih:abc123");

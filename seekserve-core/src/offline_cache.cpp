@@ -332,6 +332,29 @@ void OfflineCacheManager::save_torrent_uri(const TorrentId& id, const std::strin
     sqlite3_finalize(stmt);
 }
 
+void OfflineCacheManager::update_torrent_uri(const TorrentId& id, const std::string& uri) {
+    std::lock_guard lock(mu_);
+    if (!db_) return;
+
+    // Not save_torrent_uri: its upsert moves the torrent to the end of the
+    // start order and would bring back a row removed meanwhile.
+    const char* sql = R"(
+        UPDATE torrents SET uri = ? WHERE torrent_id = ?;
+    )";
+
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        spdlog::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
+        return;
+    }
+
+    sqlite3_bind_text(stmt, 1, uri.c_str(), static_cast<int>(uri.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, id.c_str(), static_cast<int>(id.size()), SQLITE_TRANSIENT);
+
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+}
+
 void OfflineCacheManager::remove_torrent_uri(const TorrentId& id) {
     std::lock_guard lock(mu_);
     if (!db_) return;

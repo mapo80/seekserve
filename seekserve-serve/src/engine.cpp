@@ -505,20 +505,31 @@ Result<void> SeekServeEngine::remove_trackers(const TorrentId& id,
         // A paused torrent announces nothing; a running one announces to the
         // trackers left, as it would anyway.
         if (removed > 0) handle.replace_trackers(kept);
-    } catch (const std::exception& e) {
-        // The torrent left the session meanwhile.
-        spdlog::debug("Engine: no trackers to take away: {}", e.what());
-        return make_error_code(errc::torrent_not_found);
+    } catch (const lt::system_error& e) {
+        if (e.code() == lt::errors::invalid_torrent_handle) {
+            // The torrent left the session meanwhile.
+            return make_error_code(errc::torrent_not_found);
+        }
+        spdlog::warn("Engine: trackers of {} not taken away: {}", id, e.what());
+        return make_error_code(errc::io_error);
     }
 
-    // The URI is the way back when the resume data cannot be read.
+    // The URI is the way back when the resume data cannot be read: only it
+    // changes, the torrent keeps its place in the start order.
+    bool uri_changed = false;
     for (const auto& [saved, uri] : cache_->list_torrent_uris()) {
         if (saved != id) continue;
         auto clean = magnet_without_trackers(uri, urls);
-        if (clean != uri) cache_->save_torrent_uri(id, clean);
+        if (clean == uri) continue;
+        cache_->update_torrent_uri(id, clean);
+        uri_changed = true;
     }
-    // Whether or not libtorrent counts it as a change, it is written now.
-    request_resume_data(handle, false, true);
+    // Written now whether or not libtorrent counts it as a change; a torrent
+    // with nothing to lose (the app asks at every start) is not written
+    // again. A save lost with the process is done again at the next call:
+    // the old resume data bring the trackers back, so there is something to
+    // take away.
+    if (removed > 0 || uri_changed) request_resume_data(handle, false, true);
     spdlog::info("Engine: {} tracker(s) taken away from torrent {}", removed, id);
     return {};
 }

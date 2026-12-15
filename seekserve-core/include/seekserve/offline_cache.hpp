@@ -43,6 +43,9 @@ public:
     // Torrent URI persistence
     void save_torrent_uri(const TorrentId& id, const std::string& uri);
     void remove_torrent_uri(const TorrentId& id);
+    // Only the URI of a torrent that has a row: its place in the start order
+    // (added_at) and its resume data stay, and no row is made.
+    void update_torrent_uri(const TorrentId& id, const std::string& uri);
     std::vector<std::pair<TorrentId, std::string>> list_torrent_uris() const;
 
     // Resume data of a saved torrent (see encode_resume_data). Kept in the

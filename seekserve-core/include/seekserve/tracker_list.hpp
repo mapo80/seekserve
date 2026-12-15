@@ -13,8 +13,10 @@ namespace seekserve {
 // activity on the account. The client gives the list; the engine knows no
 // tracker of its own.
 
-// A tracker address as two lists compare it: without the spaces around it,
-// lower case, without a `/` at the end.
+// A tracker address as two lists compare it: without the spaces around it
+// (space, tab, CR, LF only, not other Unicode spaces), lower case (ASCII),
+// without a `/` at the end. Values in a magnet are decoded byte by byte, `+`
+// as a space; a broken escape is compared as it was written.
 std::string normalize_tracker(std::string_view url);
 
 // Whether `url` is one of `list`, after normalize_tracker on both sides.
