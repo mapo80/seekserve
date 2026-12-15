@@ -18,11 +18,12 @@ bool starts_with_magnet(const std::string& uri) {
     return lower(std::string_view(uri).substr(0, 7)) == "magnet:";
 }
 
-// `tr` or `tr.<n>`, any case: the keys libtorrent reads as trackers.
+// The keys libtorrent reads as trackers (`parse_magnet_uri`): `tr`, or `tr.`
+// followed by digits or by nothing, any case.
 bool tracker_key(std::string_view key) {
     auto k = lower(key);
     if (k == "tr") return true;
-    if (k.size() < 4 || k.compare(0, 3, "tr.") != 0) return false;
+    if (k.compare(0, 3, "tr.") != 0) return false;
     return std::all_of(k.begin() + 3, k.end(),
                        [](unsigned char c) { return std::isdigit(c) != 0; });
 }

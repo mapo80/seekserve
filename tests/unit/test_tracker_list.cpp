@@ -44,6 +44,22 @@ TEST(TrackerListTest, AnUnencodedListedTrackerGoesToo) {
               "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567");
 }
 
+// The keys libtorrent reads as trackers (`parse_magnet_uri`): `tr`, and `tr.`
+// followed by digits or by nothing, in any case.
+TEST(TrackerListTest, EveryKeyLibtorrentReadsAsATrackerIsLookedAt) {
+    const std::string magnet =
+        "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+        "&tr.=http%3A%2F%2Ftracker.one.example%3A1337%2Fannounce"
+        "&TR.07=http%3A%2F%2Ftracker.one.example%3A1337%2Fannounce"
+        "&Tr=http%3A%2F%2Ftracker.one.example%3A1337%2Fannounce"
+        "&tr.1.2=http%3A%2F%2Ftracker.one.example%3A1337%2Fannounce"
+        "&tr.x=http%3A%2F%2Ftracker.one.example%3A1337%2Fannounce";
+    EXPECT_EQ(magnet_without_trackers(magnet, kList),
+              "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+              "&tr.1.2=http%3A%2F%2Ftracker.one.example%3A1337%2Fannounce"
+              "&tr.x=http%3A%2F%2Ftracker.one.example%3A1337%2Fannounce");
+}
+
 TEST(TrackerListTest, OnlyTrackerParametersAreLookedAt) {
     // The same address under another key is not a tracker.
     const std::string magnet =
