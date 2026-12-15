@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added — Trackers taken away from a torrent
+
+#### Native engine
+
+- **`remove_trackers`, `ss_remove_trackers`** (app SEC-33, BUG-868, DEC-1174): takes the trackers of a list given by the
+  client away from a torrent, compared without case, spaces around them or a `/` at the end (`tracker_list.hpp`). They
+  go from the torrent (`replace_trackers`), from the URI the engine keeps for it, which is the way back when the resume
+  data cannot be read, and from its resume data, asked at once without `only_if_modified`; every other tracker and
+  every other parameter of the magnet stays. The app adds public trackers to every magnet so that a swarm is found
+  through Tor, and must not leave them on a torrent from a private source. A paused torrent announces nothing; a
+  running one announces to the trackers left. `SS_ERR_INVALID_ARG` for a list that is not a JSON array of strings,
+  `SS_ERR_NOT_FOUND` for a torrent the engine does not have.
+
 ### Changed — The person's pause takes the wait's panel away
 
 #### `flutter_seekserve_ui`
