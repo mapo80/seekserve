@@ -290,6 +290,7 @@ TEST_F(PrivateMagnet, ATorrentThatWaitsForItsMetadataTakesItFromTheFile) {
     auto waiting = engine.add_torrent(magnet);
     ASSERT_TRUE(waiting);
     ASSERT_FALSE(engine.list_files(waiting.value()));
+    ASSERT_TRUE(engine.pause_torrent(waiting.value()));  // as the app leaves it
 
     auto added = engine.add_torrent(magnet + kMark, "", file());
 
