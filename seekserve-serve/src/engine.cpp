@@ -228,7 +228,7 @@ void SeekServeEngine::wire_alerts() {
                 if (removed_ids_.count(id)) return;
             }
 
-            register_metadata(id, ti);
+            register_metadata(id, a.handle, ti);
             // From here a restart can do without the peers for the metadata.
             request_resume_data(a.handle);
         });
@@ -253,7 +253,7 @@ void SeekServeEngine::wire_alerts() {
                     if (removed_ids_.count(id)) return;
                 }
 
-                register_metadata(id, ti);
+                register_metadata(id, a.handle, ti);
                 request_resume_data(a.handle);
             }
         });
@@ -339,7 +339,9 @@ Result<TorrentId> SeekServeEngine::add_torrent(const std::string& uri,
     auto result = sessions_->add_torrent(atp);
     if (result) {
         const auto& id = result.value();
-        cache_->save_torrent_uri(id, uri);
+        // Added again by who does not know its source, a torrent keeps the
+        // marks it had (app WORK-53).
+        cache_->save_torrent_uri(id, with_marks_of(uri, saved_uri(id)));
         // Added again after a removal in this session: its alerts count again.
         // Before, removed_ids_ kept skipping them, so the torrent never got
         // its files and has_metadata stayed false until the engine restarted
@@ -354,16 +356,70 @@ Result<TorrentId> SeekServeEngine::add_torrent(const std::string& uri,
             auto handle = sessions_->get_handle(id);
             auto ti = handle.is_valid() ? handle.torrent_file() : nullptr;
             if (ti && !catalog_.has_metadata(id)) {
-                register_metadata(id, ti);
+                register_metadata(id, handle, ti);
                 request_resume_data(handle);
             }
         }
+        // Its metadata already in, no alert will look at the marks just
+        // saved; one that came before the save found none.
+        auto handle = sessions_->get_handle(id);
+        if (handle.is_valid() && keep_private(id, handle)) request_resume_data(handle);
     }
     return result;
 }
 
+std::string SeekServeEngine::saved_uri(const TorrentId& id) const {
+    for (auto& [saved, uri] : cache_->list_torrent_uris()) {
+        if (saved == id) return std::move(uri);
+    }
+    return "";
+}
+
+namespace {
+
+// Takes the trackers of `urls` away from the torrent in the session; how
+// many went. libtorrent throws on a torrent that left meanwhile.
+std::size_t take_trackers_away(const lt::torrent_handle& handle,
+                               const std::vector<std::string>& urls) {
+    const auto current = handle.trackers();
+    std::vector<lt::announce_entry> kept;
+    for (const auto& tracker : current) {
+        if (!tracker_listed(tracker.url, urls)) kept.push_back(tracker);
+    }
+    // A paused torrent announces nothing; a running one announces to the
+    // trackers left, as it would anyway.
+    if (kept.size() < current.size()) handle.replace_trackers(kept);
+    return current.size() - kept.size();
+}
+
+}  // namespace
+
+bool SeekServeEngine::keep_private(const TorrentId& id, const lt::torrent_handle& handle) {
+    try {
+        const auto ti = handle.torrent_file();
+        if (!ti || !ti->priv()) return false;
+        const auto added = added_by_client(saved_uri(id));
+        if (!added) return false;
+
+        const bool pex_was_on = !(handle.flags() & lt::torrent_flags::disable_pex);
+        // libtorrent looks at the private flag only when it creates the
+        // torrent: one born from a magnet keeps exchanging peers.
+        if (pex_was_on) handle.set_flags(lt::torrent_flags::disable_pex);
+        const auto removed = take_trackers_away(handle, *added);
+        if (removed == 0 && !pex_was_on) return false;
+        spdlog::info("Engine: torrent {} is private, {} added tracker(s) taken away", id, removed);
+        return true;
+    } catch (const std::exception& e) {
+        // Its files are known all the same: the metadata goes on.
+        spdlog::warn("Engine: private torrent {} left as it is: {}", id, e.what());
+        return false;
+    }
+}
+
 void SeekServeEngine::register_metadata(const TorrentId& id,
+                                        const lt::torrent_handle& handle,
                                         std::shared_ptr<const lt::torrent_info> ti) {
+    keep_private(id, handle);
     catalog_.on_metadata_received(id, ti);
 
     auto files_result = catalog_.list_files(id);
@@ -496,15 +552,7 @@ Result<void> SeekServeEngine::remove_trackers(const TorrentId& id,
 
     std::size_t removed = 0;
     try {
-        auto current = handle.trackers();
-        std::vector<lt::announce_entry> kept;
-        for (const auto& tracker : current) {
-            if (!tracker_listed(tracker.url, urls)) kept.push_back(tracker);
-        }
-        removed = current.size() - kept.size();
-        // A paused torrent announces nothing; a running one announces to the
-        // trackers left, as it would anyway.
-        if (removed > 0) handle.replace_trackers(kept);
+        removed = take_trackers_away(handle, urls);
     } catch (const lt::system_error& e) {
         if (e.code() == lt::errors::invalid_torrent_handle) {
             // The torrent left the session meanwhile.

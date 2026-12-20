@@ -66,6 +66,28 @@ bool listed_parameter(std::string_view param, const std::vector<std::string>& li
     return tracker_listed(decoded ? std::string_view(*decoded) : raw, list);
 }
 
+constexpr std::string_view kMarkKey = "x.added";
+
+// The marks of `uri` as they were written, in order; none for a string that
+// is not a magnet with a query.
+std::vector<std::string_view> marks_of(const std::string& uri) {
+    std::vector<std::string_view> marks;
+    const auto query = uri.find('?');
+    if (query == std::string::npos || !starts_with_magnet(uri)) return marks;
+    std::size_t start = query + 1;
+    while (start <= uri.size()) {
+        auto end = uri.find('&', start);
+        if (end == std::string::npos) end = uri.size();
+        const auto param = std::string_view(uri).substr(start, end - start);
+        const auto eq = param.find('=');
+        if (eq != std::string_view::npos && lower(param.substr(0, eq)) == kMarkKey) {
+            marks.push_back(param);
+        }
+        start = end + 1;
+    }
+    return marks;
+}
+
 }  // namespace
 
 std::string normalize_tracker(std::string_view url) {
@@ -102,6 +124,30 @@ std::string magnet_without_trackers(const std::string& uri,
             first = false;
         }
         start = end + 1;
+    }
+    return out;
+}
+
+std::optional<std::vector<std::string>> added_by_client(const std::string& uri) {
+    const auto marks = marks_of(uri);
+    if (marks.empty()) return std::nullopt;
+    std::vector<std::string> trackers;
+    for (const auto mark : marks) {
+        const auto raw = mark.substr(kMarkKey.size() + 1);
+        if (raw.empty()) continue;
+        trackers.push_back(decode_query(raw).value_or(std::string(raw)));
+    }
+    return trackers;
+}
+
+std::string with_marks_of(const std::string& uri, const std::string& before) {
+    if (uri.find('?') == std::string::npos || !starts_with_magnet(uri)) return uri;
+    const auto has = marks_of(uri);
+    std::string out = uri;
+    for (const auto mark : marks_of(before)) {
+        if (std::find(has.begin(), has.end(), mark) != has.end()) continue;
+        out.push_back('&');
+        out.append(mark);
     }
     return out;
 }

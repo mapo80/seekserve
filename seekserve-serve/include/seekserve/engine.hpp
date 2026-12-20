@@ -263,8 +263,18 @@ private:
     void on_tick(const boost::system::error_code& ec);
     TorrentState* find_state(const TorrentId& id);
     void fire_event(const std::string& type, const std::string& data);
-    // Files of a torrent whose metadata arrived: catalog, cache, event.
+    // A private torrent (BEP 27) whose saved magnet has marks
+    // (tracker_list.hpp) loses in the session the trackers the client added
+    // and the peer exchange; whether something changed. The saved URI stays:
+    // until the resume data are written it is the way back, and the marks
+    // take the trackers away again at each start.
+    bool keep_private(const TorrentId& id, const lt::torrent_handle& handle);
+    // The URI the cache has for the torrent, empty without.
+    std::string saved_uri(const TorrentId& id) const;
+    // Files of a torrent whose metadata arrived: catalog, cache, event; a
+    // private one is kept private first.
     void register_metadata(const TorrentId& id,
+                           const lt::torrent_handle& handle,
                            std::shared_ptr<const lt::torrent_info> ti);
 
     // Resume data (SessionConfig::resume_data): asks libtorrent for what a

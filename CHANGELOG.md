@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added — A private torrent born from a magnet is kept private
+
+#### Native engine
+
+- **`x.added` on a magnet** (app WORK-53, SEC-33): a client that adds trackers of its own to a source's magnet names each
+  of them in an `x.added` parameter too, or writes an empty one when it added none. When the metadata says that the
+  torrent is private (BEP 27) the engine takes those trackers away from it and turns its peer exchange off: libtorrent
+  looks at the private flag only when it creates the torrent, so one born from a magnet kept exchanging peers. A torrent
+  that is not private, or a magnet without marks, stays as it was.
+- The saved URI is not changed: until the resume data are written it is the way back, and the marks take the trackers
+  away again at each start. Added again without marks, a torrent keeps those it had.
+- Before the metadata the added trackers have already seen the hash. Most clients (libtorrent, Transmission) never give
+  a private torrent's metadata to a magnet: a private torrent is best added from its `.torrent` file.
+
 ## 0.4.0 - 2026-12-20
 
 Out with the app's 1.7.0. The documents are brought up to the code: the C API reference (shares with subtitles, the

@@ -91,5 +91,36 @@ TEST(TrackerListTest, ABrokenEscapeIsComparedAsWritten) {
               "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=http%3");
 }
 
+constexpr const char* kPlain = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567";
+
+// The marks of the client on a magnet (app WORK-53): the trackers it added.
+TEST(TrackerListTest, TheMarksSayWhatTheClientAdded) {
+    EXPECT_EQ(added_by_client(std::string(kPlain) +
+                              "&x.added=http%3A%2F%2Fone.example%2Fa&tr=http://source.example"
+                              "&X.Added=http%3A%2F%2Ftwo.example%2Fa"),
+              (std::vector<std::string>{"http://one.example/a", "http://two.example/a"}));
+}
+
+TEST(TrackerListTest, AnEmptyMarkIsAMarkWithNothingAdded) {
+    EXPECT_EQ(added_by_client(std::string(kPlain) + "&x.added="), std::vector<std::string>{});
+    EXPECT_EQ(added_by_client(std::string(kPlain) + "&x.added"), std::nullopt);
+}
+
+TEST(TrackerListTest, WithoutMarksNothingIsSaid) {
+    EXPECT_EQ(added_by_client(std::string(kPlain) + "&x.addedby=a&tr=http://a.example"),
+              std::nullopt);
+    EXPECT_EQ(added_by_client("/data/file.torrent?x.added=a"), std::nullopt);
+}
+
+TEST(TrackerListTest, AMagnetTakesTheMarksItDoesNotHave) {
+    const std::string magnet = std::string(kPlain) + "&tr=http://a.example";
+    EXPECT_EQ(with_marks_of(magnet, magnet + "&x.added=http%3A%2F%2Fa.example&x.added="),
+              magnet + "&x.added=http%3A%2F%2Fa.example&x.added=");
+    EXPECT_EQ(with_marks_of(magnet + "&x.added=b", std::string(kPlain) + "&x.added=b&x.added=c"),
+              magnet + "&x.added=b&x.added=c");
+    EXPECT_EQ(with_marks_of(magnet, magnet), magnet);
+    EXPECT_EQ(with_marks_of("/data/file.torrent", magnet + "&x.added=b"), "/data/file.torrent");
+}
+
 }  // namespace
 }  // namespace seekserve

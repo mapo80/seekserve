@@ -59,6 +59,7 @@ add_executable(seekserve-integration-tests
     integration/test_tracker_cas.cpp
     integration/test_hybrid_torrent.cpp
     integration/test_engine_resume_data.cpp
+    integration/test_private_magnet.cpp
     integration/test_multi_file_torrent.cpp
     integration/test_upload_tap.cpp
 )
