@@ -13,8 +13,11 @@
   that is not private, or a magnet without marks, stays as it was.
 - The saved URI is not changed: until the resume data are written it is the way back, and the marks take the trackers
   away again at each start. Added again without marks, a torrent keeps those it had.
-- Before the metadata the added trackers have already seen the hash. Most clients (libtorrent, Transmission) never give
-  a private torrent's metadata to a magnet: a private torrent is best added from its `.torrent` file.
+- Before the metadata the added trackers have already seen the hash. Some clients, those on
+  libtorrent and Transmission among them, never give a private torrent's metadata to a magnet (rTorrent does): a private
+  torrent is best added from its `.torrent` file.
+- The most protected case wins: a torrent of a public source added again with marks loses the trackers they name, also
+  one its own magnet had.
 
 ## 0.4.0 - 2026-12-20
 
