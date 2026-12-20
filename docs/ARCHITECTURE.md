@@ -2,7 +2,7 @@
 
 ## Overview
 
-SeekServe is a C++ SDK for torrent-based video streaming over HTTP. It downloads torrent content, serves it via an HTTP Range server on loopback, and provides intelligent piece scheduling for smooth playback. Supports both standard BitTorrent and WebTorrent (WebRTC) peers via libtorrent master + libdatachannel.
+SeekServe is a C++ SDK for torrent-based video streaming over HTTP. It downloads torrent content, serves it via an HTTP Range server on loopback, and provides intelligent piece scheduling for smooth playback. Supports both standard BitTorrent and WebTorrent (WebRTC) peers via libtorrent master + libdatachannel; the mobile builds leave WebTorrent out (`SEEKSERVE_ENABLE_WEBTORRENT=OFF`), because WebRTC ignores the SOCKS5 proxy.
 
 ## Modules
 
@@ -14,9 +14,14 @@ SeekServeEngine (facade)
 ├── PieceAvailabilityIndex    → lock-free atomic bitfield per torrent
 ├── ByteRangeMapper           → HTTP byte ranges → piece spans
 ├── StreamingScheduler        → set_piece_deadline() for hot/lookahead/seek
+├── StartupFocus, WaitFocus   → the first bytes of a stream first; a piece waited for too long, alone
+├── ListenerNeed              → pieces for a passenger the film waits for
 ├── ByteSource                → read(offset, len) with piece-wait blocking
-├── OfflineCacheManager       → SQLite index (cache_entries + torrents), LRU quota, torrent URI persistence
-├── HttpRangeServer           → Beast HTTP, /stream/{id}/{fileIndex}
+│   └── PieceReader, PieceCache → a piece just arrived read through libtorrent, before it is on disk
+├── OfflineCacheManager       → SQLite index (cache_entries + torrents), LRU quota, torrent URIs and resume data
+├── PeerShareBook, UploadTap  → who gave and got how much; how much the engine shares
+├── HttpRangeServer           → Beast HTTP, /stream/{id}/{fileIndex}; one more for each share (a TV)
+│   └── MkvSubtitleSource, Mp4MkvFile → a shared file rebuilt with subtitles inside
 └── ControlApiServer          → Beast HTTP, REST JSON API
 ```
 
@@ -70,8 +75,8 @@ SeekServeEngine (facade)
 3. RangeCallback notifies StreamingScheduler → sets piece deadlines
 4. ByteSource::read() maps bytes to pieces, waits for availability
 5. PieceAvailabilityIndex checked (lock-free atomics)
-6. If pieces available: read from disk, stream 64KB chunks
-7. If not: condition_variable waits until piece_finished_alert fires
+6. If pieces available: read, in 64KB chunks, from disk or through libtorrent for a piece just arrived
+7. If not: the response waits, in slices, for as long as the client stays connected; a passenger read (`role=listener`) gets `503` instead
 
 ### Piece Completion
 
@@ -85,14 +90,14 @@ SeekServeEngine (facade)
 
 1. `add_torrent()` saves URI to SQLite `torrents` table
 2. `remove_torrent()` deletes URI from `torrents` table before session removal
-3. Engine constructor reads `torrents` table and re-adds each URI to session
+3. Engine constructor reads the `torrents` table and adds each torrent again: from its resume data, paused, when `resume_data` is on; else from its URI, running
 4. Failed restores are cleaned up (stale entries removed from DB)
 
 ## Design Decisions
 
 - **Thread-per-connection**: VLC sends concurrent requests during seek. Async Beast would block on ByteSource::read() anyway.
 - **Lock-free availability**: Pieces only transition false→true (monotonic). Atomic compare-exchange is sufficient.
-- **Direct disk reads**: Once piece_finished_alert fires, bytes are on disk. No need for read_piece() round-trip.
+- **Two ways to read a piece**: from disk once it is written; through `read_piece()` while libtorrent has it but has not written it yet (`piece_cache_bytes`).
 - **Separate io_context**: Engine owns its own io_context rather than sharing with libtorrent, for clean lifecycle.
 - **removed_ids_ set**: Guards alert handlers against late alerts for already-removed torrents, avoiding race with session manager.
 - **libtorrent master**: Required for WebTorrent support (WebRTC via libdatachannel). Uses ABI v100 with breaking API changes vs RC_2_0.

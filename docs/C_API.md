@@ -59,6 +59,24 @@ how many reads asked.
 libtorrent, which has it before it is written to the file (app BUG-236); a stream keeps so
 many bytes of such pieces for its next chunks, always at least one piece.
 
+Downloads, sharing and resume data:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `max_concurrent_torrents` | 0 = libtorrent's (3) | How many queued torrents download at once |
+| `resume_data` | `false` | Keep each torrent's resume data, without peer addresses, and restore torrents from it, paused |
+| `resume_save_interval` | 0 = only on events | Seconds between saves of a torrent that changed |
+| `close_redundant_connections` | `true` | With every wanted piece there, disconnect the seeds; `false` keeps them for the next file of a pack |
+| `min_reconnect_time` | 60 | Seconds before a peer that was let go is taken back |
+| `share_when_finished` | `true` | `false`: a torrent with every wanted piece gives almost nothing (a byte a second) and makes no new connection only to give |
+| `reduced_upload_slots` | 2 | How many peers get pieces from us in the reduced gear (`ss_set_upload_gear`) |
+| `tap_reopen_grace_ticks` | 2 | With `share_when_finished` off, ticks a torrent that wants pieces again keeps sharing before a finished state can stop it |
+| `peer_share_interval` | 0 = never | Seconds between reads of who gave and got how many bytes, for the status |
+| `log_to_system` | `false` | Android: warnings and errors to the system log too |
+
+The proxy at start: `proxy_enabled` (default `false`), `proxy_hostname`, `proxy_port`, a SOCKS5 proxy for peers,
+trackers and web seeds; later `ss_set_proxy`.
+
 `ca_cert_file` is a PEM file with the CAs that HTTPS trackers and web seeds are
 checked against, on top of OpenSSL's default locations. On Android it is
 needed: the default locations do not exist there, and OpenSSL ignores
@@ -81,6 +99,19 @@ ss_error_t ss_remove_torrent(SeekServeEngine* engine, const char* torrent_id,
 ss_error_t ss_pause_torrent(SeekServeEngine* engine, const char* torrent_id);
 ss_error_t ss_resume_torrent(SeekServeEngine* engine, const char* torrent_id);
 
+// Resume a torrent outside the download queue (max_concurrent_torrents), as
+// ss_add_torrent adds it: for streaming. ss_resume_torrent puts it back there.
+ss_error_t ss_start_torrent(SeekServeEngine* engine, const char* torrent_id);
+
+// Check the pieces on disk again: libtorrent keeps in memory the pieces it
+// had, so a file deleted behind it stays whole until this is called.
+ss_error_t ss_recheck_torrent(SeekServeEngine* engine, const char* torrent_id);
+
+// Take trackers away (a JSON array of addresses), from the torrent, from the
+// URI kept for it and from its resume data: the next start has them no more.
+ss_error_t ss_remove_trackers(SeekServeEngine* engine, const char* torrent_id,
+                               const char* trackers_json);
+
 // Force immediate reannounce to all trackers, bypassing libtorrent's exponential
 // backoff. Useful when SOCKS5/Tor is active (DHT disabled) and the initial tracker
 // announce fails because Tor circuits are not yet cached.
@@ -90,7 +121,9 @@ ss_error_t ss_force_reannounce(SeekServeEngine* engine, const char* torrent_id);
 ss_error_t ss_list_torrents(SeekServeEngine* engine, char** out_json);
 ```
 
-Torrents are automatically persisted to SQLite. On engine creation, previously added torrents are restored from the database.
+`ss_remove_trackers` compares addresses without case, spaces around them or a `/` at the end; every other tracker stays. `SS_ERR_INVALID_ARG` for a list that is not a JSON array of strings (nothing changes), `SS_ERR_NOT_FOUND` for a torrent the engine does not have.
+
+Torrents are automatically persisted to SQLite. On engine creation, previously added torrents are restored from the database: with `resume_data` on they come back paused, with their metadata and pieces; without it, from their URI, running.
 
 ## File Operations
 
@@ -107,6 +140,11 @@ ss_error_t ss_select_file(SeekServeEngine* engine, const char* torrent_id,
 // the one that downloads behind it (-1 for none)
 ss_error_t ss_set_wanted_files(SeekServeEngine* engine, const char* torrent_id,
                                 int32_t reader_file, int32_t background_file);
+
+// The first and the last startup_focus_bytes of another file, ahead, while the
+// reader's plays: the next episode's
+ss_error_t ss_fetch_ends_ahead(SeekServeEngine* engine, const char* torrent_id,
+                                int32_t file_index);
 
 // Get HTTP stream URL for selected file
 ss_error_t ss_get_stream_url(SeekServeEngine* engine, const char* torrent_id,
@@ -138,6 +176,23 @@ ss_error_t ss_start_server(SeekServeEngine* engine, uint16_t port,
 ss_error_t ss_stop_server(SeekServeEngine* engine);
 ```
 
+## Network
+
+```c
+// The SOCKS5 proxy of peers, trackers and web seeds, changed while running:
+// {"enabled": true, "hostname": "127.0.0.1", "port": 9050}
+ss_error_t ss_set_proxy(SeekServeEngine* engine, const char* proxy_json);
+
+// How much the engine shares while it downloads: SS_UPLOAD_GEAR_NORMAL (0, as
+// libtorrent would), _REDUCED (1, to fewer peers), _OFF (2, to none)
+ss_error_t ss_set_upload_gear(SeekServeEngine* engine, int gear);
+```
+
+A JSON without `"enabled"` turns the proxy off. With port 0 every connection fails, which is how a
+host keeps the engine closed until its proxy is ready. The upload gear is for a device that heats or
+slows down (app DEC-996): our own requests for pieces never wait; any other value is
+`SS_ERR_INVALID_ARG` and changes nothing.
+
 ### Shares
 
 ```c
@@ -152,6 +207,21 @@ ss_error_t ss_open_share(SeekServeEngine* engine, const char* torrent_id,
 ss_error_t ss_open_file_share(SeekServeEngine* engine, const char* file_path,
                               const char* bind_address, const char* peer_address,
                               char** out_json);
+
+// The two above with subtitles put into the file
+ss_error_t ss_open_share_with_subtitles(SeekServeEngine* engine, const char* torrent_id,
+                                        int32_t file_index, const char* bind_address,
+                                        const char* peer_address,
+                                        const char* subtitles_json, char** out_json);
+ss_error_t ss_open_file_share_with_subtitles(SeekServeEngine* engine, const char* file_path,
+                                             const char* bind_address,
+                                             const char* peer_address,
+                                             const char* subtitles_json, char** out_json);
+
+// Where those subtitles are: {"state": "pending" | "ready" | "unsupported",
+// "reason": "..."}
+ss_error_t ss_get_share_subtitles(SeekServeEngine* engine, const char* share_id,
+                                  char** out_json);
 
 // Close it and its connections
 ss_error_t ss_close_share(SeekServeEngine* engine, const char* share_id);
@@ -168,6 +238,16 @@ Errors of `ss_open_share`: `SS_ERR_INVALID_ARG` (missing argument, an address th
 `SS_ERR_NOT_FOUND` (no such torrent, a file no player reads, no such share), `SS_ERR_IO`
 (servers not started, an address that cannot be listened on). See `HTTP_RANGE_SPEC.md`.
 
+With subtitles (app DEC-618), for a TV that shows only those inside the file: a Matroska file is served
+rebuilt on the fly with them as its default text track, an MP4 as a Matroska file made from it
+(`video/x-matroska`); any other file, or one that cannot be rebuilt, goes as it is, and
+`ss_get_share_subtitles` says so. `subtitles_json` is `{"language": "ita", "name": "Italiano",
+"cues": [{"start_ms": 500, "end_ms": 2000, "text": "..."}]}`: three ASCII letters for the language
+(optional, `"und"`), an optional name, at least one cue, each ending after its start, with UTF-8 text
+without NUL; at most 20000 cues of 2048 bytes each and 4 MiB in all. Anything else is
+`SS_ERR_INVALID_ARG`, before anything opens. The state is `pending` while the head and the index of
+the file are not on the device; asked then, it tries the file at once, without waiting.
+
 ## Event Callback
 
 ```c
@@ -183,7 +263,7 @@ Events are JSON: `{"type":"metadata_received","data":{"torrent_id":"..."}}`.
 ## Memory Management
 
 ```c
-// Free strings allocated by the library (ss_list_torrents, ss_list_files, ss_get_stream_url, ss_get_status)
+// Free strings allocated by the library (every char** out parameter)
 void ss_free_string(char* str);
 ```
 

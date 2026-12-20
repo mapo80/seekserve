@@ -2,7 +2,7 @@
 
 **Edge-first torrent streaming SDK with HTTP Range support, intelligent piece scheduling, offline caching, resume data, optional WebTorrent, and a full Flutter toolkit.**
 
-> **Version 0.3.0** (2026-11-28, see [CHANGELOG.md](CHANGELOG.md): the passenger read for a listener, the subtitles of a torrent and of a TV share, the player's wait panel, the peer share counted per connection); work happens on `dev`, handoff notes in [RESUME.md](RESUME.md).
+> **Version 0.4.0** (2026-12-20, see [CHANGELOG.md](CHANGELOG.md): trackers taken away from a torrent, pieces for a passenger the film waits for, the player's position without the zeros of a stream opened again); work happens on `dev`, handoff notes in [RESUME.md](RESUME.md).
 > Its consumer is the Android app Obsidian Eclipse: the engine runs in the app's foreground service through `libseekserve.so` and JNI, `flutter_seekserve` supplies the Dart types and `flutter_seekserve_ui` the player. The app pins a commit of this repository by SHA. In the mobile builds WebTorrent is off by default (WebRTC ignores the SOCKS proxy that carries every peer connection through Tor), and libtorrent is built with the patch in `patches/libtorrent/`.
 
 SeekServe is a C++17 library that downloads torrent content and serves it locally via an HTTP Range-compliant server on loopback. Video players like VLC can connect to it and play, seek, and scrub through torrent video as if it were a regular HTTP stream. An intelligent piece scheduler ensures the right pieces are downloaded first for instant playback and fast seek.
@@ -89,7 +89,7 @@ The SDK ships with three Flutter packages:
 - **Dart API** — `SeekServeClient` with async methods, `Stream<SeekServeEvent>` for real-time events
 - **Event system** — `NativeCallable.listener` bridges C callbacks to Dart isolate
 - **Example app** — torrent input, file selection, `media_kit` video player, live status display
-- **15 Dart unit tests** for model classes
+- **Dart unit tests** for the models (32)
 
 ### Flutter UI Package
 - **No Material/Cupertino dependency** — only `flutter/widgets.dart`, `painting.dart`, `gestures.dart`
@@ -98,7 +98,8 @@ The SDK ships with three Flutter packages:
 - **11 composite widgets** — `SsTorrentTile`, `SsFileTile`, `SsFileTree`, `SsTransferStats`, `SsStreamModeBadge`, `SsAddTorrentBar`, `SsAddTorrentDialog`, `SsTorrentList`, `SsTorrentDetail`, `SsDeleteConfirm`, `SsServerStatusPanel`
 - **4 player widgets** — `SsSeekControls`, `SsBufferingOverlay`, `SsPlayerStatusBar`, `SsVideoPlayer`; the player starts from a given position, reports where it is, buffering and errors, and takes the host app's words and buttons
 - **1 controller** — `SsTorrentManager` (ChangeNotifier wrapping `SeekServeClient`)
-- **32 Dart unit tests** for theme, atoms, utils
+- **Subtitle host** — `SsSubtitleHost`: the app gives subtitles of its own, and holds the film while they are not ready (`SsHoldOverlay`)
+- **Dart unit tests** for theme, atoms, utils and the player (160)
 
 ### Flutter App (Example)
 - **Example application** — demonstrates SDK integration with `WidgetsApp` (no MaterialApp), 3 screens, full torrent management
@@ -1310,6 +1311,8 @@ The `flutter_seekserve_ui` package provides a complete set of themed widgets for
 | **Player** | `SsBufferingOverlay` | Animated spinning arc overlay |
 | **Player** | `SsPlayerStatusBar` | Download progress + transfer stats + stream mode |
 | **Player** | `SsVideoPlayer` | Complete video player with HTTP probe, `media_kit`, all sub-widgets |
+| **Player** | `SsHoldOverlay` | The panel of a wait of the host app, with its ways out |
+| **Player** | `SsTrackSelector` | Audio and subtitle tracks, with the host's own choices |
 | **Controller** | `SsTorrentManager` | `ChangeNotifier` wrapping `SeekServeClient`, poll + events |
 
 ### Usage
@@ -1356,7 +1359,7 @@ SsVideoPlayer(
 
 ```bash
 cd flutter_seekserve_ui
-flutter test          # 32 unit tests (theme, format, atoms)
+flutter test          # theme, format, atoms, player (160)
 flutter analyze       # 0 errors
 ```
 
@@ -1537,6 +1540,7 @@ ss_error_t ss_list_torrents(engine, &out_json);
 ss_error_t ss_list_files(engine, torrent_id, &out_json);
 ss_error_t ss_select_file(engine, torrent_id, file_index);
 ss_error_t ss_set_wanted_files(engine, torrent_id, reader_file, background_file);  // -1 = none
+ss_error_t ss_fetch_ends_ahead(engine, torrent_id, file_index);  // the start and the end of a file, ahead
 ss_error_t ss_get_stream_url(engine, torrent_id, file_index, &out_url);
 ss_error_t ss_get_status(engine, torrent_id, &out_json);
 
@@ -1544,6 +1548,15 @@ ss_error_t ss_get_status(engine, torrent_id, &out_json);
 ss_error_t ss_start_server(engine, port, &out_port);
 ss_error_t ss_stop_server(engine);
 ss_error_t ss_set_proxy(engine, proxy_json);
+ss_error_t ss_set_upload_gear(engine, gear);        // normal, reduced, off
+
+// Shares: one file for one device of the network, a TV
+ss_error_t ss_open_share(engine, torrent_id, file_index, bind_address, peer_address, &out_json);
+ss_error_t ss_open_file_share(engine, file_path, bind_address, peer_address, &out_json);
+ss_error_t ss_open_share_with_subtitles(...);       // the same, subtitles put into the file
+ss_error_t ss_open_file_share_with_subtitles(...);
+ss_error_t ss_get_share_subtitles(engine, share_id, &out_json);
+ss_error_t ss_close_share(engine, share_id);
 
 // Events
 ss_error_t ss_set_event_callback(engine, callback_fn, user_data);
@@ -1618,6 +1631,8 @@ Engine configuration is passed as JSON to `ss_engine_create()` (C API) or via `S
 | `close_redundant_connections` | `true` | With every wanted piece there, disconnect the seeds; `false` keeps them for the next file of a pack |
 | `min_reconnect_time` | `60` | Seconds before a peer that was let go is taken back |
 
+The keys of the stream servers, of the start of a stream, of a passenger and of the sharing are in [docs/C_API.md](docs/C_API.md).
+
 ---
 
 ## Testing
@@ -1674,11 +1689,11 @@ The current counts, and the filters that keep a run off the network, are in [RES
 
 ```bash
 cd flutter_seekserve
-flutter test          # 15 Dart unit tests for model classes
-flutter analyze       # Static analysis (0 issues)
+flutter test          # the models (32)
+flutter analyze       # one known error, in the example app (RESUME.md)
 
 cd flutter_seekserve_ui
-flutter test          # 32 Dart unit tests for theme, atoms, utils
+flutter test          # theme, atoms, utils, player (160)
 flutter analyze       # Static analysis (0 errors)
 ```
 

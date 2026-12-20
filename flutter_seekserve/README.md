@@ -1,92 +1,52 @@
 # flutter_seekserve
 
-A new Flutter FFI plugin project.
+Dart bindings to the SeekServe engine: an FFI plugin over its C API (`seekserve_c.h`), with the models of what the engine says as JSON. The engine itself is described in the [README of the repository](../README.md) and in [docs/C_API.md](../docs/C_API.md).
 
-## Getting Started
+## What it gives
 
-This project is a starting point for a Flutter
-[FFI plugin](https://flutter.dev/to/ffi-package),
-a specialized package that includes native code directly invoked with Dart FFI.
+| | |
+|---|---|
+| `SeekServeClient` | One engine: start and stop the servers, add, pause, resume and remove torrents, list and select files, the stream URL, the status, the proxy, and the events as a `Stream<SeekServeEvent>` |
+| `TorrentStatus`, `FileInfo`, `StreamReads`, `WaitPiece` | The engine's JSON, read field by field: a key an older library does not send is null |
+| `SeekServeConfig` | The keys of `ss_engine_create` used by a Flutter app; the engine reads more of them |
+| `SeekServeException` | An error code of the C API, with its message |
 
-## Project structure
+```dart
+import 'package:flutter_seekserve/seekserve.dart';
 
-This template uses the following structure:
-
-* `src`: Contains the native source code, and a CmakeFile.txt file for building
-  that source code into a dynamic library.
-
-* `lib`: Contains the Dart code that defines the API of the plugin, and which
-  calls into the native code using `dart:ffi`.
-
-* platform folders (`android`, `ios`, `windows`, etc.): Contains the build files
-  for building and bundling the native code library with the platform application.
-
-## Building and bundling native code
-
-The `pubspec.yaml` specifies FFI plugins as follows:
-
-```yaml
-  plugin:
-    platforms:
-      some_platform:
-        ffiPlugin: true
+final client = SeekServeClient(config: SeekServeConfig(savePath: folder));
+client.startServer();
+final id = client.addTorrent(magnet);
+client.events.listen((event) { /* MetadataReceived, FileCompleted, ... */ });
+// once the metadata are there
+client.selectFile(id, 0);
+final url = client.getStreamUrl(id, 0);
+// at the end
+client.dispose();
 ```
 
-This configuration invokes the native build for the various target platforms
-and bundles the binaries in Flutter applications using these FFI plugins.
+Every call goes into native code on the isolate that makes it: they are short, except the creation and the end of the engine.
 
-This can be combined with dartPluginClass, such as when FFI is used for the
-implementation of one platform in a federated plugin:
+The client does not cover the whole C API: the start outside the download queue, the recheck, the trackers taken away, the ends of the next file fetched ahead, the shares for a TV and the upload gear have no method here. The Android app that uses SeekServe runs the engine in a service of its own, through JNI, and takes from this package its models.
 
-```yaml
-  plugin:
-    implements: some_other_plugin
-    platforms:
-      some_platform:
-        dartPluginClass: SomeClass
-        ffiPlugin: true
+## Native library
+
+The libraries are not in the repository. From its root:
+
+```bash
+./scripts/build-flutter-natives.sh
 ```
 
-A plugin can have both FFI and method channels:
+It puts `libseekserve.so` in `android/src/main/jniLibs/` and the XCFramework in `ios/Frameworks/`. The bindings come from `native_header/seekserve_c.h`, a copy of the engine's header made by hand: today it is older, and lacks the functions named above. To bind a new one, copy the header there and generate them again:
 
-```yaml
-  plugin:
-    platforms:
-      some_platform:
-        pluginClass: SomeName
-        ffiPlugin: true
+```bash
+dart run ffigen --config ffigen.yaml
 ```
 
-The native build systems that are invoked by FFI (and method channel) plugins are:
+## Tests
 
-* For Android: Gradle, which invokes the Android NDK for native builds.
-  * See the documentation in android/build.gradle.
-* For iOS and MacOS: Xcode, via CocoaPods.
-  * See the documentation in ios/flutter_seekserve.podspec.
-  * See the documentation in macos/flutter_seekserve.podspec.
-* For Linux and Windows: CMake.
-  * See the documentation in linux/CMakeLists.txt.
-  * See the documentation in windows/CMakeLists.txt.
+```bash
+flutter test
+```
 
-## Binding to native code
-
-To use the native code, bindings in Dart are needed.
-To avoid writing these by hand, they are generated from the header file
-(`src/flutter_seekserve.h`) by `package:ffigen`.
-Regenerate the bindings by running `dart run ffigen --config ffigen.yaml`.
-
-## Invoking native code
-
-Very short-running native functions can be directly invoked from any isolate.
-For example, see `sum` in `lib/flutter_seekserve.dart`.
-
-Longer-running functions should be invoked on a helper isolate to avoid
-dropping frames in Flutter applications.
-For example, see `sumAsync` in `lib/flutter_seekserve.dart`.
-
-## Flutter help
-
-For help getting started with Flutter, view our
-[online documentation](https://docs.flutter.dev), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
-
+Only the models: nothing native is loaded, nothing goes on the network.

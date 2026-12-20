@@ -1,6 +1,6 @@
 {
   "name": "seekserve",
-  "version-semver": "0.3.0",
+  "version-semver": "0.4.0",
   "dependencies": [
     "boost-asio",
     "boost-beast",

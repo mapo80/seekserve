@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-20
+
+Out with the app's 1.7.0. The documents are brought up to the code: the C API reference (shares with subtitles, the
+proxy, the upload gear, the recheck, the trackers taken away, every configuration key), the design notes on the
+scheduler, the storage and the architecture, and the READMEs of the packages, until now the ones Flutter writes.
+
 ### Added — Trackers taken away from a torrent
 
 #### Native engine

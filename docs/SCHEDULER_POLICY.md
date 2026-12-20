@@ -36,6 +36,21 @@ When the playhead jumps by more than `hot_window_pieces`:
 3. Boost duration: `seek_boost_duration_ms` (default: 3000ms)
 4. After boost expires, window returns to normal size
 
+## The start of a stream
+
+Off by default, set by the host (app BUG-228, BUG-231, BUG-246):
+
+- **Startup focus** (`startup_focus_bytes`, `startup_focus_timeout`): when a reader starts or jumps far, the pieces of its first so many bytes come first and every other wanted piece last, until they are there or the time passed. For an MP4 the last so many bytes come first too, where its index may be.
+- **Wait focus** (`wait_focus_after`): a reader that gets no block of the piece it waits for, for this long, gets that piece asked alone, again after each such while, as long as a connected peer that has it sends us blocks.
+
+## A passenger
+
+A read with `role=listener` (something that follows the film, as a subtitle generator) never moves the playhead nor its deadlines. With `need=1`, sent only while the film waits for it, its first `listener_need_pieces` missing pieces get `listener_need_deadline`, outside the player's budget (app BUG-831).
+
+## Two wanted files
+
+With `ss_set_wanted_files` the reader's file has the deadlines and a higher priority; the file behind it downloads at a lower one and takes over when the first is whole.
+
 ## Deadline Budget
 
 Maximum concurrent deadline pieces: `deadline_budget` (default: 30). This prevents libtorrent from thrashing when too many pieces have deadlines.
@@ -83,5 +98,11 @@ struct SchedulerConfig {
     int64_t min_contiguous_bytes = 2 * 1024 * 1024;
     int stall_count_threshold = 3;
     double min_sustained_rate = 500'000;
+
+    std::int64_t startup_focus_bytes = 0;            // 0 = off
+    std::chrono::milliseconds startup_focus_timeout{30000};
+    std::chrono::milliseconds wait_focus_after{0};   // 0 = never
+    int listener_need_pieces = 0;                    // 0 = never
+    std::chrono::milliseconds listener_need_deadline{0};
 };
 ```

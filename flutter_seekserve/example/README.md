@@ -1,16 +1,7 @@
 # flutter_seekserve_example
 
-Demonstrates how to use the flutter_seekserve plugin.
+The smallest use of `flutter_seekserve`: an engine, a torrent, the choice of a file and `media_kit` on its stream URL. The whole app, with the widgets of `flutter_seekserve_ui`, is [flutter_seekserve_app](../../flutter_seekserve_app/README.md).
 
-## Getting Started
+The native library comes first ([flutter_seekserve](../README.md)), then `flutter run`. It uses BitTorrent directly, with no proxy.
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+`flutter analyze` reports one error here, known: a `switch` on `SeekServeEvent` that does not handle `TorrentPaused` and `TorrentResumed` (`lib/providers/seekserve_provider.dart`).
