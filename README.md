@@ -96,7 +96,7 @@ The SDK ships with three Flutter packages:
 - **Theme system** — `SsThemeData` + `SsTheme` (InheritedWidget), dark/light presets, torrent-semantic colours, `copyWith()` customization
 - **9 atom widgets** — `SsButton`, `SsIconButton`, `SsTextField`, `SsProgressBar`, `SsBadge`, `SsChip`, `SsSlider`, `SsCard`, `SsDialog`
 - **11 composite widgets** — `SsTorrentTile`, `SsFileTile`, `SsFileTree`, `SsTransferStats`, `SsStreamModeBadge`, `SsAddTorrentBar`, `SsAddTorrentDialog`, `SsTorrentList`, `SsTorrentDetail`, `SsDeleteConfirm`, `SsServerStatusPanel`
-- **4 player widgets** — `SsSeekControls`, `SsBufferingOverlay`, `SsPlayerStatusBar`, `SsVideoPlayer`; the player starts from a given position, reports where it is, buffering and errors, and takes the host app's words and buttons
+- **4 player widgets** — `SsSeekControls`, `SsLoadingCircle`, `SsPlayerStatusBar`, `SsVideoPlayer`; the player starts from a given position, reports where it is, buffering and errors, and takes the host app's words and buttons
 - **1 controller** — `SsTorrentManager` (ChangeNotifier wrapping `SeekServeClient`)
 - **Subtitle host** — `SsSubtitleHost`: the app gives subtitles of its own, and holds the film while they are not ready (`SsHoldOverlay`)
 - **Dart unit tests** for theme, atoms, utils and the player (160)
@@ -221,7 +221,7 @@ Three Flutter packages form a layered architecture. Each layer depends only on t
 |   +-------------------+  +----------+  +---------------------------+  |
 |   | SsTorrentTile     |  |SsTransfer|  | SsVideoPlayer             |  |
 |   | SsTorrentList     |  |  Stats   |  |  +-- SsSeekControls       |  |
-|   | SsTorrentDetail   |  +----------+  |  +-- SsBufferingOverlay   |  |
+|   | SsTorrentDetail   |  +----------+  |  +-- SsLoadingCircle      |  |
 |   | SsAddTorrentBar   |  |SsStream  |  |  +-- SsPlayerStatusBar   |  |
 |   | SsAddTorrentDialog|  |ModeBadge |  +---------------------------+  |
 |   | SsFileTile        |  +----------+                                 |
@@ -336,7 +336,7 @@ Three Flutter packages form a layered architecture. Each layer depends only on t
          +-- SsSeekControls
          |    +-- SsSlider (atom)
          |    +-- SsIconButton (atom) x3
-         +-- SsBufferingOverlay
+         +-- SsLoadingCircle
          +-- SsPlayerStatusBar
               +-- SsProgressBar (atom)
               +-- SsTransferStats (composite)
@@ -373,7 +373,7 @@ COMPOSITES (combine atoms + business data)
 PLAYER (media_kit + streaming widgets)
   SsVideoPlayer ─────── Column + Stack
     SsSeekControls ──── Row + SsSlider + SsIconButton (skip±10s, play/pause)
-    SsBufferingOverlay ─ Positioned.fill + _SpinningIndicator
+    SsLoadingCircle ──── SsSpinner, unless the app says the wait itself
     SsPlayerStatusBar ── SsProgressBar + SsTransferStats + SsStreamModeBadge
 
 CONTROLLER (business logic, ChangeNotifier)
@@ -1308,7 +1308,7 @@ The `flutter_seekserve_ui` package provides a complete set of themed widgets for
 | **Composite** | `SsDeleteConfirm` | 3-option dialog: Cancel / Keep files / Delete all |
 | **Composite** | `SsServerStatusPanel` | Server health diagnostics: ports, auth, rates, endpoints |
 | **Player** | `SsSeekControls` | Slider + skip ±10s + play/pause via `media_kit` streams |
-| **Player** | `SsBufferingOverlay` | Animated spinning arc overlay |
+| **Player** | `SsLoadingCircle` | Loading circle (`SsSpinner`) of a film that wants to go, unless the app says the wait itself |
 | **Player** | `SsPlayerStatusBar` | Download progress + transfer stats + stream mode |
 | **Player** | `SsVideoPlayer` | Complete video player with HTTP probe, `media_kit`, all sub-widgets |
 | **Player** | `SsHoldOverlay` | The panel of a wait of the host app, with its ways out |
@@ -1375,7 +1375,7 @@ The `flutter_seekserve_app` is an **example application** that demonstrates how 
 |--------|-------|-------------|
 | **Home** | `/` | `SsAddTorrentBar`, `SsTorrentList`, `SsBadge`, `SsDeleteConfirm` |
 | **Torrent Detail** | `/detail` | `SsTorrentDetail`, `SsFileTree`, `SsIconButton` |
-| **Player** | `/player` | `SsVideoPlayer`, `SsSeekControls`, `SsBufferingOverlay`, `SsPlayerStatusBar` |
+| **Player** | `/player` | `SsVideoPlayer`, `SsSeekControls`, `SsLoadingCircle`, `SsPlayerStatusBar` |
 
 ### State Management
 
