@@ -39,8 +39,8 @@ std::string magnet_without_trackers(const std::string& uri,
 std::optional<std::vector<std::string>> added_by_client(const std::string& uri);
 
 // `uri` with, at its end, the marks of `before` it does not have, as they
-// were written. A string that is not a magnet with a query comes back as it
-// is.
+// were written. A string that cannot carry them, a file's path, gives way to
+// `before` when that has marks.
 std::string with_marks_of(const std::string& uri, const std::string& before);
 
 }  // namespace seekserve

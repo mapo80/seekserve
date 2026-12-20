@@ -119,7 +119,15 @@ TEST(TrackerListTest, AMagnetTakesTheMarksItDoesNotHave) {
     EXPECT_EQ(with_marks_of(magnet + "&x.added=b", std::string(kPlain) + "&x.added=b&x.added=c"),
               magnet + "&x.added=b&x.added=c");
     EXPECT_EQ(with_marks_of(magnet, magnet), magnet);
-    EXPECT_EQ(with_marks_of("/data/file.torrent", magnet + "&x.added=b"), "/data/file.torrent");
+}
+
+// A file cannot carry marks: the marked magnet stays, or the metadata of the
+// torrent already there would come and nobody would look at the trackers.
+TEST(TrackerListTest, AMarkedMagnetIsNotReplacedByAFile) {
+    const std::string marked = std::string(kPlain) + "&x.added=b";
+    EXPECT_EQ(with_marks_of("/data/file.torrent", marked), marked);
+    EXPECT_EQ(with_marks_of("/data/file.torrent", kPlain), "/data/file.torrent");
+    EXPECT_EQ(with_marks_of("/data/file.torrent", ""), "/data/file.torrent");
 }
 
 }  // namespace

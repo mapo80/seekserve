@@ -121,7 +121,7 @@ ss_error_t ss_force_reannounce(SeekServeEngine* engine, const char* torrent_id);
 ss_error_t ss_list_torrents(SeekServeEngine* engine, char** out_json);
 ```
 
-A magnet may carry marks: `x.added=<tracker, encoded>` for each tracker the client added to the source's own, or an empty `x.added=` when it added none. If the torrent turns out to be private (BEP 27) the engine takes those trackers away and turns its peer exchange off, at the metadata and again at each start; the saved URI stays as it was given.
+A magnet may carry marks: `x.added=<tracker, encoded>` for each tracker the client added to the source's own, or an empty `x.added=` when it added none. If the torrent turns out to be private (BEP 27) the engine takes those trackers away and turns its peer exchange off, at the metadata and again at each start; the saved URI stays as it was given. The marks cover neither the `extra_trackers` of the configuration nor a torrent added through the control API (`POST /api/torrents`), whose URI is not saved.
 
 `ss_remove_trackers` compares addresses without case, spaces around them or a `/` at the end; every other tracker stays. `SS_ERR_INVALID_ARG` for a list that is not a JSON array of strings (nothing changes), `SS_ERR_NOT_FOUND` for a torrent the engine does not have.
 

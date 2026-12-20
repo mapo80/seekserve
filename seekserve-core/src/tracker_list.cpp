@@ -141,10 +141,13 @@ std::optional<std::vector<std::string>> added_by_client(const std::string& uri) 
 }
 
 std::string with_marks_of(const std::string& uri, const std::string& before) {
-    if (uri.find('?') == std::string::npos || !starts_with_magnet(uri)) return uri;
+    const auto marks = marks_of(before);
+    if (uri.find('?') == std::string::npos || !starts_with_magnet(uri)) {
+        return marks.empty() ? uri : before;
+    }
     const auto has = marks_of(uri);
     std::string out = uri;
-    for (const auto mark : marks_of(before)) {
+    for (const auto mark : marks) {
         if (std::find(has.begin(), has.end(), mark) != has.end()) continue;
         out.push_back('&');
         out.append(mark);
