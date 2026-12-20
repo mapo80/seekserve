@@ -191,6 +191,13 @@ No code changes: the engine is `ac3c1a0`'s. Not published: the app's pin moves o
 
 ## Publishing order
 
+**Version tags are made by GitHub.** At every push on `dev`, `.github/workflows/tag.yml` reads the version in
+`CMakeLists.txt`: when it has no tag yet, `v<version>` goes on the commit that wrote it (`.github/scripts/tag_version.sh`,
+its cases in `tag_version_test.sh`, no network). A new number on a pushed `dev` is a tag, and a tag is never moved: **the
+number is written in the last commit of its version, and one version per push**. GitHub may refuse a tag on a commit
+whose workflows are no longer those at the tip of a branch, so `tag.yml` does not change in the push of a new version;
+after that push the run is looked at, and only if it was refused the tag is made by hand. The first one, `v0.4.0`, was made by hand on 2026-12-20.
+
 The app pins this repository by commit and `flutter pub get` fetches it from GitHub: publish this branch **before** the app's. Until a pinned commit is published, the app resolves it only on the machine whose pub cache fetched it from this clone (app wiki, `toolchain-and-local-build`), as happened with `847c1be` until its publication on 2026-09-25.
 
 **Published on 2026-10-14 at 00:52, by mistake (app DEC-264):** `fdc2087`, `5a93e9e`, `26ad1da` and the notes above them, up to `1f73f57`: the engine and C API changes of the app's phase P4 (steps P4-02, P4-03 and P4-04). They were to stay on this Mac until the phase is tested on the owner's phone (app DEC-246); the owner pushed them and said so ("Si, io per sbaglio"). Nothing is taken back: `dev` is never forced. `origin/dev` is at `1f73f57`; the app still pins `bb1b283` and moves to the new commit only at its step P4-08, after the final test on the phone. What the phone has seen of these commits: the library built from `1f73f57` under the app's behaviour of today (app step P4-05b), not yet the new call. A build of `1f73f57` with `scripts/build-android.sh` (arm64-v8a, NDK 28.2.13676358, WebTorrent off) and `llvm-strip --strip-unneeded` gave the same bytes twice, on 2026-10-13 and on 2026-10-14 (md5 `fda250b3…`). Publishing anything after `1f73f57` needs the owner's word, this repository first.

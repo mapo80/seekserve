@@ -1,0 +1,35 @@
+name: Tag the version
+
+# At every push on dev: when the version in CMakeLists.txt has no tag yet, it
+# gets v<version>, on the commit that wrote it. Nothing else is published.
+on:
+  push:
+    branches: [dev]
+
+permissions: {}
+
+# One at a time, so that two pushes close together do not tag twice.
+concurrency:
+  group: tag-version
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Test the script
+        run: .github/scripts/tag_version_test.sh
+
+      - name: Tag the version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          .github/scripts/tag_version.sh CMakeLists.txt 'project\(SeekServe VERSION ([^ ]+) .*'
