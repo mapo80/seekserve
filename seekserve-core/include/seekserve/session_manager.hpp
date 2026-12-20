@@ -24,6 +24,11 @@ struct AddTorrentParams {
     std::string uri;              // magnet: URI or .torrent file path
     std::string save_path;        // override default save path (optional)
     bool paused = false;          // added without starting (a restored torrent)
+    // The .torrent of a magnet `uri`: its metadata, which nobody then has to
+    // give, also to a torrent already here and still without. Id, trackers
+    // and saved URI stay the magnet's. Not used when it cannot be read or is
+    // of another torrent.
+    std::string torrent_file = {};
 };
 
 class TorrentSessionManager {

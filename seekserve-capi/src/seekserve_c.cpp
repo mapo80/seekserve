@@ -210,6 +210,13 @@ void ss_engine_destroy(SeekServeEngine* engine) {
     delete engine;
 }
 
+static void copy_id(const std::string& id, char* out, int32_t out_len) {
+    if (!out || out_len <= 0) return;
+    auto copy_len = std::min(static_cast<std::size_t>(out_len - 1), id.size());
+    std::memcpy(out, id.c_str(), copy_len);
+    out[copy_len] = '\0';
+}
+
 ss_error_t ss_add_torrent(SeekServeEngine* engine, const char* uri,
                           char* out_torrent_id, int32_t out_torrent_id_len) {
     if (!engine || !uri) return SS_ERR_INVALID_ARG;
@@ -217,14 +224,20 @@ ss_error_t ss_add_torrent(SeekServeEngine* engine, const char* uri,
     return guarded("ss_add_torrent", [&]() -> ss_error_t {
         auto result = engine->add_torrent(uri);
         if (!result) return map_error(result.error());
+        copy_id(result.value(), out_torrent_id, out_torrent_id_len);
+        return SS_OK;
+    });
+}
 
-        const auto& id = result.value();
-        if (out_torrent_id && out_torrent_id_len > 0) {
-            auto copy_len = std::min(static_cast<std::size_t>(out_torrent_id_len - 1), id.size());
-            std::memcpy(out_torrent_id, id.c_str(), copy_len);
-            out_torrent_id[copy_len] = '\0';
-        }
+ss_error_t ss_add_torrent_with_file(SeekServeEngine* engine, const char* magnet,
+                                    const char* torrent_path, char* out_torrent_id,
+                                    int32_t out_torrent_id_len) {
+    if (!engine || !magnet || !torrent_path) return SS_ERR_INVALID_ARG;
 
+    return guarded("ss_add_torrent_with_file", [&]() -> ss_error_t {
+        auto result = engine->add_torrent(magnet, "", torrent_path);
+        if (!result) return map_error(result.error());
+        copy_id(result.value(), out_torrent_id, out_torrent_id_len);
         return SS_OK;
     });
 }

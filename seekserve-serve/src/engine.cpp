@@ -332,10 +332,12 @@ void SeekServeEngine::wire_alerts() {
 }
 
 Result<TorrentId> SeekServeEngine::add_torrent(const std::string& uri,
-                                                const std::string& save_path) {
+                                                const std::string& save_path,
+                                                const std::string& torrent_file) {
     AddTorrentParams atp;
     atp.uri = uri;
     atp.save_path = save_path;
+    atp.torrent_file = torrent_file;
     auto result = sessions_->add_torrent(atp);
     if (result) {
         const auto& id = result.value();

@@ -184,8 +184,44 @@ void TorrentSessionManager::set_upload_gear(UploadGear gear) {
     session_->apply_settings(upload_gear_settings(gear, config_.reduced_upload_slots));
 }
 
+namespace {
+
+// What the .torrent at `path` says when it is of the torrent `wanted`, the
+// hashes of a magnet, which may have only one of a hybrid's two; nothing for
+// any other file, or one that cannot be read. The log names neither.
+std::optional<lt::add_torrent_params> torrent_of(const std::string& path,
+                                                 const lt::info_hash_t& wanted) {
+    lt::error_code ec;
+    auto params = lt::load_torrent_file(path, ec, lt::load_torrent_limits{});
+    if (ec || !params.ti) {
+        spdlog::warn("TorrentSessionManager: a magnet's .torrent not read: {}", ec.message());
+        return std::nullopt;
+    }
+    const auto has = params.ti->info_hashes();
+    const bool same = wanted.has_v1() ? has.v1 == wanted.v1 : has.v2 == wanted.v2;
+    if (!same) {
+        spdlog::warn("TorrentSessionManager: the .torrent is of another magnet, not used");
+        return std::nullopt;
+    }
+    return params;
+}
+
+// The metadata of `file` and what its reader says beside it (the names of
+// files that had the same one, the v2 hashes). Not its trackers, web seeds
+// and nodes: those are the magnet's, which the client may have changed.
+void take_metadata(lt::add_torrent_params& magnet, const lt::add_torrent_params& file) {
+    magnet.ti = file.ti;
+    magnet.renamed_files = file.renamed_files;
+    magnet.merkle_trees = file.merkle_trees;
+    magnet.merkle_tree_mask = file.merkle_tree_mask;
+    magnet.verified_leaf_hashes = file.verified_leaf_hashes;
+}
+
+}  // namespace
+
 Result<TorrentId> TorrentSessionManager::add_torrent(const AddTorrentParams& params) {
     lt::add_torrent_params atp;
+    std::optional<lt::add_torrent_params> metadata;
 
     if (params.uri.substr(0, 7) == "magnet:") {
         lt::error_code ec;
@@ -193,6 +229,9 @@ Result<TorrentId> TorrentSessionManager::add_torrent(const AddTorrentParams& par
         if (ec) {
             spdlog::error("Failed to parse magnet URI: {}", ec.message());
             return make_error_code(errc::invalid_argument);
+        }
+        if (!params.torrent_file.empty()) {
+            metadata = torrent_of(params.torrent_file, atp.info_hashes);
         }
     } else {
         lt::error_code ec;
@@ -225,8 +264,13 @@ Result<TorrentId> TorrentSessionManager::add_torrent(const AddTorrentParams& par
         std::lock_guard lock(mu_);
         atp.userdata = lt::client_data_t(&ids_.try_emplace(id, id).first->second);
     }
+    // After the id, which stays the magnet's: the file of a hybrid also has
+    // the v2 hash.
+    if (metadata) take_metadata(atp, *metadata);
 
     lt::torrent_handle h = session_->add_torrent(std::move(atp));
+    // It was here already, from its magnet alone, and still waits.
+    if (metadata && !h.torrent_file()) h.set_metadata(metadata->ti->info_section());
     // Already in the session: libtorrent returns that torrent, still under the
     // id it was first added with. Hashing it again would give its v2 id once a
     // hybrid added by v1 has its metadata (app BUG-71).

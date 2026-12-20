@@ -112,6 +112,14 @@ ss_error_t ss_recheck_torrent(SeekServeEngine* engine, const char* torrent_id);
 ss_error_t ss_remove_trackers(SeekServeEngine* engine, const char* torrent_id,
                                const char* trackers_json);
 
+// Add a magnet with the metadata of its .torrent, which nobody then has to
+// give: many clients refuse it for a private torrent. Id, trackers and saved
+// address stay the magnet's; a torrent already here without metadata takes it;
+// a file that cannot be read, or of another torrent, is not used.
+ss_error_t ss_add_torrent_with_file(SeekServeEngine* engine, const char* magnet,
+                                    const char* torrent_path,
+                                    char* out_torrent_id, int32_t out_len);
+
 // Force immediate reannounce to all trackers, bypassing libtorrent's exponential
 // backoff. Useful when SOCKS5/Tor is active (DHT disabled) and the initial tracker
 // announce fails because Tor circuits are not yet cached.

@@ -113,6 +113,19 @@ ss_error_t ss_add_torrent(SeekServeEngine* engine,
                           char* out_torrent_id,
                           int32_t out_torrent_id_len);
 
+/* Adds the torrent of `magnet` with the metadata of its .torrent at
+ * `torrent_path`, which nobody then has to give: many clients refuse it for
+ * a private torrent. The id, the trackers and the address kept for the next
+ * start stay the magnet's. A torrent already here that still waits for its
+ * metadata takes it. A file that cannot be read, or of another torrent, is
+ * not used: the magnet is added alone. */
+__attribute__((visibility("default")))
+ss_error_t ss_add_torrent_with_file(SeekServeEngine* engine,
+                                    const char* magnet,
+                                    const char* torrent_path,
+                                    char* out_torrent_id,
+                                    int32_t out_torrent_id_len);
+
 __attribute__((visibility("default")))
 ss_error_t ss_remove_torrent(SeekServeEngine* engine,
                              const char* torrent_id,

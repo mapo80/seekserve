@@ -60,8 +60,11 @@ public:
     SeekServeEngine& operator=(const SeekServeEngine&) = delete;
 
     // Torrent management
+    // `torrent_file`: the .torrent of the magnet `uri`, whose metadata is
+    // then known at once (app BUG-887; AddTorrentParams).
     Result<TorrentId> add_torrent(const std::string& uri,
-                                  const std::string& save_path = "");
+                                  const std::string& save_path = "",
+                                  const std::string& torrent_file = "");
     Result<void> remove_torrent(const TorrentId& id, bool delete_files);
     std::vector<TorrentId> list_torrents() const;
 

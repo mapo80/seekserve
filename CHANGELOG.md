@@ -6,6 +6,11 @@
 
 #### Native engine
 
+- **`ss_add_torrent_with_file`** (app BUG-887): a magnet together with its `.torrent`. The metadata is known at once, so
+  a private torrent whose peers refuse to give it starts, and its private flag is seen before any announce. The id, the
+  trackers and the saved address stay the magnet's, also for a hybrid torrent; a torrent already in the engine and still
+  without metadata takes it. A file that cannot be read, or of another torrent, is not used.
+
 - **`x.added` on a magnet** (app WORK-53, SEC-33): a client that adds trackers of its own to a source's magnet names each
   of them in an `x.added` parameter too, or writes an empty one when it added none. When the metadata says that the
   torrent is private (BEP 27) the engine takes those trackers away from it and turns its peer exchange off: libtorrent

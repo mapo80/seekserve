@@ -190,6 +190,41 @@ TEST_F(CApiTest, AddTorrentFromFile) {
     ss_engine_destroy(engine);
 }
 
+// The magnet names the torrent, its .torrent gives the files at once (app
+// BUG-887): no peer is asked.
+TEST_F(CApiTest, AddTorrentWithFileKnowsTheFilesOfAMagnet) {
+    char from_file[128] = {};
+    auto path = torrent_path();
+    {
+        auto config = make_config();
+        SeekServeEngine* engine = ss_engine_create(config.c_str());
+        ASSERT_NE(engine, nullptr);
+        ASSERT_EQ(ss_add_torrent(engine, path.c_str(), from_file, sizeof(from_file)), SS_OK);
+        ss_remove_torrent(engine, from_file, false);
+        ss_engine_destroy(engine);
+    }
+    const auto magnet = std::string("magnet:?xt=urn:btih:") + from_file;
+    auto config = make_config();
+    SeekServeEngine* engine = ss_engine_create(config.c_str());
+    ASSERT_NE(engine, nullptr);
+
+    char id_buf[128] = {};
+    EXPECT_EQ(ss_add_torrent_with_file(engine, magnet.c_str(), path.c_str(), id_buf,
+                                       sizeof(id_buf)), SS_OK);
+
+    EXPECT_STREQ(id_buf, from_file);
+    char* files = nullptr;
+    for (int i = 0; i < 100 && ss_list_files(engine, id_buf, &files) != SS_OK; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    ASSERT_NE(files, nullptr);
+    EXPECT_NE(std::string(files).find("sintel"), std::string::npos);
+    ss_free_string(files);
+    EXPECT_EQ(ss_add_torrent_with_file(engine, magnet.c_str(), nullptr, nullptr, 0),
+              SS_ERR_INVALID_ARG);
+    ss_engine_destroy(engine);
+}
+
 TEST_F(CApiTest, AddTorrentNullUri) {
     auto config = make_config();
     SeekServeEngine* engine = ss_engine_create(config.c_str());
