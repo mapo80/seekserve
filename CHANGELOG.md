@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-21
 
 ### Added — A private torrent born from a magnet is kept private
 
