@@ -1034,6 +1034,8 @@ TEST_F(CApiTest, AShareOpensClosesAndTakesTheReadTimeoutKey) {
     ASSERT_EQ(ss_start_server(engine, 0, &port), SS_OK);
     char id_buf[128] = {};
     ASSERT_EQ(ss_add_torrent(engine, torrent_path().c_str(), id_buf, sizeof(id_buf)), SS_OK);
+    // The files of a torrent just added come with an alert, a moment later.
+    ASSERT_TRUE(status_becomes(engine, id_buf, {"\"has_metadata\":true"})) << status_json(engine, id_buf);
     ASSERT_EQ(ss_select_file(engine, id_buf, 0), SS_OK);
 
     char* out = nullptr;
