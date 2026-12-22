@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.5.2 - 2026-12-22
+## 0.5.3 - 2026-12-22
 
-0.5.1 was never published: its fix is here.
+0.5.1 and 0.5.2 were never published: 0.5.1's fix is here, 0.5.2 did not compile for Android.
 
 ### Fixed — A film downloading from slow peers is read in order
 
