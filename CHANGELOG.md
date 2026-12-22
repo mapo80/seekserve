@@ -1,8 +1,23 @@
 # Changelog
 
-## 0.5.3 - 2026-12-22
+## 0.5.4 - 2026-12-22
 
-0.5.1 and 0.5.2 were never published: 0.5.1's fix is here, 0.5.2 did not compile for Android.
+0.5.1, 0.5.2 and 0.5.3 were never published: their fixes are here, 0.5.2 did not compile for Android.
+
+### Fixed — The last blocks of the piece a reader waits for no longer stay with a slow peer
+
+#### Native engine
+
+- **A stuck piece asked first is asked of a second peer too** (app BUG-898). After `wait_focus_after` with no block the
+  piece got the only deadline; losing its old one it also started anew the time after which libtorrent asks another
+  peer, so its last blocks stayed with the slow peer that held them. `patches/libtorrent/0002-…` adds a flag to
+  `set_piece_deadline`: each block may be asked of one more peer at once. On loopback, two peers at 60 kB/s and a fast
+  one that slows down to 10 as the reader jumps, the first piece comes in 16.1 s instead of 22.7 (medians of 8). In
+  ten other scenes with slow, stopped or fast peers nothing changes: the piece is seldom stuck that long.
+- **A torrent no longer says it is finished with a wanted piece still to come** (app BUG-899), nor stays unfinished with
+  all of them: a piece wanted or left out between its hash and its last write moved the wrong counter. Old, and rare.
+  `patches/libtorrent/0003-…` is libtorrent's own fix of April 2026.
+- **`total_redundant`** in the status, the bytes that came twice; `TorrentStatus.totalRedundant` in `flutter_seekserve`.
 
 ### Fixed — A film downloading from slow peers is read in order
 
@@ -21,7 +36,7 @@
 
 - **Only the pieces that can come soon are urgent** (app BUG-897), with the new `urgent_horizon_ms` (default 0 = off)
   and `urgent_floor_bytes`: at most what the download brings in that long, never fewer than two pieces. libtorrent asks
-  for no block of the first urgent piece while its peers' queues hold more than two seconds of the others. With three
+  for no more urgent blocks while every peer has two seconds of them queued. With three
   peers on loopback, the fast one slowing down as the reader jumps, the first piece comes in 11.8 s instead of 14.2 and
   the fourth in 15.2 instead of 21.4 (medians of 6). A film of a high bitrate from fast peers is served as before.
 - **A piece that leaves the window is urgent no more**, and gets its file's priority again: with a file behind it the
