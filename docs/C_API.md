@@ -44,10 +44,12 @@ jumps far, the pieces of its first so many bytes come first and every other want
 last, until those bytes are there or the time passed. `wait_focus_after` (seconds, default
 0 = never; app BUG-246): a reader that waits for the same piece and gets no block of it this
 long gets that piece asked first (its deadline the only one, so libtorrent cancels the peers'
-requests of other pieces), again after each such while, as long as a connected peer has it;
+requests of other pieces) and each of its blocks asked of a second peer too, without waiting
+for the time a piece usually takes (app BUG-898; `patches/libtorrent/0002-…`), again after
+each such while, as long as a connected peer has it;
 libtorrent asks a peer for a piece with a deadline only while the peer's queue is short, and
 through Tor the queue of pieces not due can keep it from being asked at all. The status says
-`wait_kicks`, how many times that happened.
+`wait_kicks`, how many times that happened, and `total_redundant`, the bytes that came twice.
 
 `listener_need_pieces` (default 0 = never) and `listener_need_deadline_ms` (default 0; app
 BUG-831): while the film waits for a passenger, a passenger read with `need=1` that finds

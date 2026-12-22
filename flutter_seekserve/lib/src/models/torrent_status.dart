@@ -112,6 +112,10 @@ class TorrentStatus {
   /// BUG-246, DEC-670); null from an older library.
   final int? waitKicks;
 
+  /// The bytes that came twice, as what asking a second peer for a stuck
+  /// block costs (app BUG-898); null from an older library.
+  final int? totalRedundant;
+
   /// The pieces the reader got through libtorrent, and those it found in
   /// the engine's memory of pieces; null with no reader.
   final int? pieceReads;
@@ -147,6 +151,7 @@ class TorrentStatus {
     this.pieceLength,
     this.startupFocus,
     this.waitKicks,
+    this.totalRedundant,
     this.pieceReads,
     this.pieceCacheHits,
     this.reads,
@@ -173,6 +178,7 @@ class TorrentStatus {
       pieceLength: json['piece_length'] as int?,
       startupFocus: json['startup_focus'] as bool?,
       waitKicks: json['wait_kicks'] as int?,
+      totalRedundant: json['total_redundant'] as int?,
       pieceReads: json['piece_reads'] as int?,
       pieceCacheHits: json['piece_cache_hits'] as int?,
       reads: StreamReads.fromJson(json),
@@ -232,6 +238,7 @@ class TorrentStatus {
     if (pieceLength != null) 'piece_length': pieceLength,
     if (startupFocus != null) 'startup_focus': startupFocus,
     if (waitKicks != null) 'wait_kicks': waitKicks,
+    if (totalRedundant != null) 'total_redundant': totalRedundant,
     if (pieceReads != null) 'piece_reads': pieceReads,
     if (pieceCacheHits != null) 'piece_cache_hits': pieceCacheHits,
     ...?reads?.toJson(),

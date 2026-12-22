@@ -879,6 +879,8 @@ std::string SeekServeEngine::get_status_json(const TorrentId& id) {
     status_json["num_peers"] = st.num_peers;
     status_json["num_seeds"] = st.num_seeds;
     status_json["total_download"] = st.total_download;
+    // Bytes that came twice: what asking a second peer costs (app BUG-898).
+    status_json["total_redundant"] = st.total_redundant_bytes;
     status_json["total_upload"] = st.total_upload;
     // The bytes of pieces only, since the torrent was added, through its
     // pauses (app DEC-995): what it gave and got, without the protocol.
@@ -1029,10 +1031,13 @@ void SeekServeEngine::ask_first(const TorrentId& id, TorrentState& state,
     // libtorrent cancels the requests of pieces with no deadline only when a
     // deadline comes on an empty list (`torrent::set_piece_deadline`). The
     // scheduler sets the other deadlines again at its next tick, after the
-    // cancel.
+    // cancel. Losing its deadline the piece also starts anew the time after
+    // which libtorrent asks another peer for a block: without the flag the
+    // blocks a slow peer holds would stay with it (app BUG-898).
     try {
         handle.clear_piece_deadlines();
-        handle.set_piece_deadline(lt::piece_index_t{piece}, 0);
+        handle.set_piece_deadline(lt::piece_index_t{piece}, 0,
+                                  lt::torrent_handle::ask_a_second_peer);
         ++state.wait_kicks;
         spdlog::info("Engine: no block of piece {} of {} for a while: asked first", piece, id);
     } catch (const std::exception& e) {

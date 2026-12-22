@@ -198,9 +198,9 @@ void StreamingScheduler::release_deadlines_from(lt::torrent_handle& h, PieceInde
     deadlines_.end = std::max(deadlines_.first, std::min(first, deadlines_.end));
 }
 
-// libtorrent asks for no block of the first urgent piece while its peers'
-// queues hold more than two seconds of the others: from slow peers thirty at
-// once complete none (app BUG-897). A download that is fast needs them all.
+// libtorrent asks for no more urgent blocks while every peer has two seconds
+// of them queued: from slow peers thirty pieces at once complete none (app
+// BUG-897). A download that is fast needs them all.
 int StreamingScheduler::urgent_pieces() const {
     if (config_.urgent_horizon.count() <= 0) return config_.deadline_budget;
     // int64_t and the count's type are not the same on every platform.

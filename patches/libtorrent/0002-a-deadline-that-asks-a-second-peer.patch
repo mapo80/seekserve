@@ -1,0 +1,69 @@
+seekserve's patch to libtorrent (app BUG-898), applied by the top CMakeLists.txt
+before libtorrent is built, on top of the submodule's commit.
+
+torrent_handle::ask_a_second_peer, a flag of set_piece_deadline(). A block of a
+time-critical piece that was requested and does not come is requested from
+another peer only after the time a piece typically takes, counted from the last
+request of the piece (torrent::request_time_critical_pieces). Who clears the
+deadlines and sets one again, so that a piece goes before everything else
+(torrent::cancel_non_critical), starts that count anew: the piece's last blocks
+stay with the slow peer that holds them, however often it is done. With the flag
+each of them may be requested from a second peer at once, one more request a
+block; any further one waits as before. It holds until the piece is there or its
+deadline is cleared, also for a block that became free and was requested again
+later. Without the flag nothing changes.
+
+diff --git a/include/libtorrent/aux_/torrent.hpp b/include/libtorrent/aux_/torrent.hpp
+index abe26dad8..914efc533 100644
+--- a/include/libtorrent/aux_/torrent.hpp
++++ b/include/libtorrent/aux_/torrent.hpp
+@@ -114,6 +114,9 @@ namespace libtorrent::aux {
+ 		time_point deadline;
+ 		// 1 = send alert with piece data when available
+ 		deadline_flags_t flags;
++		// each of its blocks may be requested from a second peer already. Kept
++		// here as setting the deadline again replaces the flags
++		bool second_peer = false;
+ 		// how many peers it's been requested from
+ 		int peers;
+ 		// the piece index
+diff --git a/include/libtorrent/torrent_handle.hpp b/include/libtorrent/torrent_handle.hpp
+index 3abdcdfb2..8200a4acd 100644
+--- a/include/libtorrent/torrent_handle.hpp
++++ b/include/libtorrent/torrent_handle.hpp
+@@ -388,6 +388,13 @@ namespace aux {
+ 		// it's downloaded.
+ 		static inline constexpr deadline_flags_t alert_when_available = 0_bit;
+ 
++		// as soon as all the blocks of the piece have been requested, each may
++		// be requested from a second peer too, without waiting for the time a
++		// piece typically takes. For a piece whose last blocks are late. It
++		// counts only when the piece gets a deadline it did not have: on one
++		// that has a deadline it does nothing, clear that first.
++		static inline constexpr deadline_flags_t ask_a_second_peer = 1_bit;
++
+ 		// This function sets or resets the deadline associated with a specific
+ 		// piece index (``index``). libtorrent will attempt to download this
+ 		// entire piece before the deadline expires. This is not necessarily
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index 6ab4d0dcc..ebf22d3ea 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -5344,6 +5344,7 @@ namespace {
+ 		p.first_requested = min_time();
+ 		p.last_requested = min_time();
+ 		p.flags = flags;
++		p.second_peer = bool(flags & torrent_handle::ask_a_second_peer);
+ 		p.deadline = deadline;
+ 		p.peers = 0;
+ 		p.piece = piece;
+@@ -11167,6 +11168,9 @@ namespace {
+ 					timed_out = int(total_milliseconds(now - i.last_requested)
+ 						/ std::max(int(m_average_piece_time + m_piece_time_deviation / 2), 1));
+ 
++				// one request more per block, at once
++				if (i.second_peer) timed_out = std::max(timed_out, 1);
++
+ #if TORRENT_DEBUG_STREAMING > 0
+ 				i.timed_out = timed_out;
+ #endif

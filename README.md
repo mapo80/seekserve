@@ -3,7 +3,7 @@
 **Edge-first torrent streaming SDK with HTTP Range support, intelligent piece scheduling, offline caching, resume data, optional WebTorrent, and a full Flutter toolkit.**
 
 > **Version 0.5.3** (2026-12-22, see [CHANGELOG.md](CHANGELOG.md): from slow peers a passenger reads a film in order, and a jump waits less); work happens on `dev`, handoff notes in [RESUME.md](RESUME.md).
-> Its consumer is the Android app Obsidian Eclipse: the engine runs in the app's foreground service through `libseekserve.so` and JNI, `flutter_seekserve` supplies the Dart types and `flutter_seekserve_ui` the player. The app pins a commit of this repository by SHA. In the mobile builds WebTorrent is off by default (WebRTC ignores the SOCKS proxy that carries every peer connection through Tor), and libtorrent is built with the patch in `patches/libtorrent/`.
+> Its consumer is the Android app Obsidian Eclipse: the engine runs in the app's foreground service through `libseekserve.so` and JNI, `flutter_seekserve` supplies the Dart types and `flutter_seekserve_ui` the player. The app pins a commit of this repository by SHA. In the mobile builds WebTorrent is off by default (WebRTC ignores the SOCKS proxy that carries every peer connection through Tor), and libtorrent is built with the patches in `patches/libtorrent/`.
 
 SeekServe is a C++17 library that downloads torrent content and serves it locally via an HTTP Range-compliant server on loopback. Video players like VLC can connect to it and play, seek, and scrub through torrent video as if it were a regular HTTP stream. An intelligent piece scheduler ensures the right pieces are downloaded first for instant playback and fast seek.
 
@@ -75,6 +75,7 @@ The SDK ships with three Flutter packages:
 - **Resume data** — each torrent's resume data kept in the cache database without peer addresses, and torrents restored from it at start (paused, with their metadata)
 - **Proxy** — a SOCKS5 proxy for every peer and tracker connection (`proxy_*` config keys, `ss_set_proxy`); a CA file for HTTPS trackers (`ca_cert_file`)
 - **libtorrent patch** — `patches/libtorrent/0001-part-file-export-a-slot-without-this-file.patch`, applied by CMake: exporting a part-file slot that holds only another file's part no longer fails with "End of file"
+- **libtorrent patch** — `patches/libtorrent/0002-a-deadline-that-asks-a-second-peer.patch`: a flag of `set_piece_deadline` for a piece whose last blocks a slow peer holds; without it nothing changes
 - **Offline cache** — SQLite-backed, LRU eviction, quota enforcement, offline-ready detection
 - **C API** — opaque handle, JSON data exchange, callback events — ready for Flutter FFI / Dart `ffigen`
 - **REST control API** — add/remove torrents, list files, select streams, monitor status via JSON

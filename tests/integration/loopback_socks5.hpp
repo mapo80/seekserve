@@ -1,4 +1,5 @@
-// A SOCKS5 proxy for tests that connects only to 127.0.0.1: an engine reaches
+// A SOCKS5 proxy for tests that connects only to this machine (any 127.x.x.x
+// is 127.0.0.1, so two seeders here can be two addresses): an engine reaches
 // a seeder on this machine through it, as it reaches peers through Tor in the
 // app, so nothing leaves the machine.
 
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -84,7 +86,19 @@ public:
     // under way; 0, the default, is no limit.
     void limit_download(int bytes_per_second) { download_limit_ = bytes_per_second; }
 
+    // The same for the connections to one seeder's port alone.
+    void limit_download_from(int port, int bytes_per_second) {
+        std::lock_guard lock(mu_);
+        limits_[port] = bytes_per_second;
+    }
+
 private:
+    int limit_from(int port) {
+        std::lock_guard lock(mu_);
+        const auto limit = limits_.find(port);
+        return limit == limits_.end() ? download_limit_.load() : limit->second;
+    }
+
     void track(int fd) {
         std::lock_guard lock(mu_);
         fds_.push_back(fd);
@@ -132,7 +146,9 @@ private:
         target.sin_family = AF_INET;
         std::memcpy(&target.sin_addr, buf + 4, 4);
         std::memcpy(&target.sin_port, buf + 8, 2);
-        if (target.sin_addr.s_addr != htonl(INADDR_LOOPBACK)) return reply(client, 2);  // not allowed
+        if ((ntohl(target.sin_addr.s_addr) >> 24) != 127) return reply(client, 2);  // not allowed
+        target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        const int port = ntohs(target.sin_port);
 
         upstream = ::socket(AF_INET, SOCK_STREAM, 0);
         track(upstream);
@@ -148,8 +164,8 @@ private:
                 if (!(p[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
                 auto n = ::recv(p[i].fd, buf, sizeof(buf), 0);
                 if (n <= 0 || !send_all(p[1 - i].fd, buf, static_cast<std::size_t>(n))) return;
-                const int limit = download_limit_;
-                if (i == 1 && limit > 0) {
+                const int limit = i == 1 ? limit_from(port) : 0;
+                if (limit > 0) {
                     std::this_thread::sleep_for(
                         std::chrono::microseconds(1'000'000LL * n / limit));
                 }
@@ -164,6 +180,7 @@ private:
     std::thread accept_thread_;
     std::mutex mu_;
     std::vector<int> fds_;
+    std::map<int, int> limits_;
     std::vector<std::thread> threads_;
 };
 

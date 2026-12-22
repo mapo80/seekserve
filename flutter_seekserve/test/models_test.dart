@@ -66,6 +66,7 @@ void main() {
         'piece_length': 4194304,
         'startup_focus': true,
         'wait_kicks': 2,
+        'total_redundant': 16384,
         'piece_reads': 7,
         'piece_cache_hits': 120,
       });
@@ -86,6 +87,7 @@ void main() {
       expect(status.pieceLength, 4194304);
       expect(status.startupFocus, true);
       expect(status.waitKicks, 2);
+      expect(status.totalRedundant, 16384);
       expect(status.pieceReads, 7);
       expect(status.pieceCacheHits, 120);
     });
@@ -356,6 +358,7 @@ void main() {
         'piece_length': 524288,
         'startup_focus': false,
         'wait_kicks': 0,
+        'total_redundant': 0,
         'piece_reads': 3,
         'piece_cache_hits': 40,
       };
