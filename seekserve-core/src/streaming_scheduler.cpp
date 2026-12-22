@@ -203,7 +203,8 @@ void StreamingScheduler::release_deadlines_from(lt::torrent_handle& h, PieceInde
 // once complete none (app BUG-897). A download that is fast needs them all.
 int StreamingScheduler::urgent_pieces() const {
     if (config_.urgent_horizon.count() <= 0) return config_.deadline_budget;
-    const auto soon = download_rate_ * config_.urgent_horizon.count() / 1000;
+    // int64_t and the count's type are not the same on every platform.
+    const std::int64_t soon = download_rate_ * config_.urgent_horizon.count() / 1000;
     const auto pieces = std::max(soon, config_.urgent_floor_bytes) / mapper_.piece_length();
     return static_cast<int>(std::clamp<std::int64_t>(
         pieces, kFewestUrgentPieces, std::max(kFewestUrgentPieces, config_.deadline_budget)));
