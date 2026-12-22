@@ -792,7 +792,7 @@ TEST_F(StreamingSchedulerTest, APassengerThatAsksNoMoreGivesTheWindowBack) {
     cfg.listener_need_pieces = 2;
     cfg.listener_lead = std::chrono::milliseconds(30);
     auto sched = make_scheduler(cfg);
-    sched.on_listener_need(ByteRange{0, 100}, s_handle);
+    sched.on_listener_need(ByteRange{30 * kPieceLength, 30 * kPieceLength + 100}, s_handle);
     lt::torrent_status status{};
     status.download_rate = 1'000'000;
     sched.tick(s_handle, status);
@@ -801,6 +801,7 @@ TEST_F(StreamingSchedulerTest, APassengerThatAsksNoMoreGivesTheWindowBack) {
     std::this_thread::sleep_for(std::chrono::milliseconds(60));
     sched.tick(s_handle, status);
     EXPECT_GT(sched.active_deadlines(), 2);
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{30}), lt::default_priority);
 }
 
 TEST_F(StreamingSchedulerTest, APassengerNeedLeavesOutThePlayersDeadlines) {

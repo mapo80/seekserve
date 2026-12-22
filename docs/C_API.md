@@ -54,6 +54,8 @@ BUG-831): while the film waits for a passenger, a passenger read with `need=1` t
 nothing asks for its first so many missing pieces, outside the player's deadlines, with that
 deadline, again at each such read (`HTTP_RANGE_SPEC.md`). The status says `listener_needs`,
 how many reads asked.
+While no reader ever came to the file, those pieces are the only urgent ones, for `listener_lead_ms`
+(default 30000; app BUG-895) after the last such read.
 
 `piece_cache_bytes` (default 16 MB): a piece that arrives during a stream is read through
 libtorrent, which has it before it is written to the file (app BUG-236); a stream keeps so

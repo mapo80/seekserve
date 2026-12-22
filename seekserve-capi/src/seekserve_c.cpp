@@ -182,6 +182,10 @@ static seekserve::SeekServeEngine::Config parse_config(const char* config_json) 
         if (j.contains("listener_need_deadline_ms"))
             config.scheduler.listener_need_deadline =
                 std::chrono::milliseconds(j["listener_need_deadline_ms"].get<int>());
+        // After every other key too (app BUG-895).
+        if (j.contains("listener_lead_ms"))
+            config.scheduler.listener_lead =
+                std::chrono::milliseconds(j["listener_lead_ms"].get<int>());
         // The last: a wrong value costs no other key.
         if (j.contains("log_to_system") && j["log_to_system"].get<bool>()) log_to_system();
     } catch (const std::exception& e) {

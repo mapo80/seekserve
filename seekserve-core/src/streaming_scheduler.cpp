@@ -48,9 +48,7 @@ bool StreamingScheduler::on_range_request(const ByteRange& range, lt::torrent_ha
     playhead_piece_ = new_playhead;
     // The player leads now: what was urgent for the passenger alone is older
     // than its deadlines, and would go first.
-    for (const auto p : passenger_pieces_) release(handle, p);
-    passenger_pieces_.clear();
-    passenger_from_.reset();
+    end_lead(handle);
     set_deadlines(handle);
     return new_place;
 }
@@ -100,7 +98,7 @@ void StreamingScheduler::tick(lt::torrent_handle& handle, const lt::torrent_stat
     }
 
     evaluate_mode_switch(status);
-    if (passenger_leads()) {
+    if (passenger_leads(handle)) {
         lead_with_passenger(handle);
     } else {
         set_deadlines(handle);
@@ -132,12 +130,17 @@ int StreamingScheduler::stall_count() const {
     return stall_count_;
 }
 
-bool StreamingScheduler::passenger_leads() {
+bool StreamingScheduler::passenger_leads(lt::torrent_handle& h) {
     if (!passenger_from_) return false;
     if (std::chrono::steady_clock::now() - passenger_at_ < config_.listener_lead) return true;
-    passenger_from_.reset();
-    passenger_pieces_.clear();
+    end_lead(h);
     return false;
+}
+
+void StreamingScheduler::end_lead(lt::torrent_handle& h) {
+    for (const auto p : passenger_pieces_) release(h, p);
+    passenger_pieces_.clear();
+    passenger_from_.reset();
 }
 
 std::vector<PieceIndex> StreamingScheduler::lead_with_passenger(lt::torrent_handle& h) {
@@ -164,7 +167,9 @@ std::vector<PieceIndex> StreamingScheduler::lead_with_passenger(lt::torrent_hand
     return pieces;
 }
 
-// libtorrent leaves the low priority on a piece that lost its deadline.
+// libtorrent leaves the low priority on a piece that lost its deadline. The
+// download's is the default one while nobody watches; a piece shared with the
+// next file, asked ahead (`ends_ahead`), loses that until it is asked again.
 void StreamingScheduler::release(lt::torrent_handle& h, PieceIndex piece) {
     if (avail_.is_complete(piece)) return;
     h.reset_piece_deadline(lt::piece_index_t{piece});

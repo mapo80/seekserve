@@ -54,7 +54,8 @@ public:
 
 private:
     void set_deadlines(lt::torrent_handle& h);
-    bool passenger_leads();
+    bool passenger_leads(lt::torrent_handle& h);
+    void end_lead(lt::torrent_handle& h);
     std::vector<PieceIndex> lead_with_passenger(lt::torrent_handle& h);
     void release(lt::torrent_handle& h, PieceIndex piece);
     void evaluate_mode_switch(const lt::torrent_status& status);

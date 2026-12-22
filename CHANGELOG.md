@@ -7,11 +7,11 @@
 #### Native engine
 
 - **A passenger leads while nobody watches** (app BUG-895): with no reader ever come to the file, the first
-  `listener_need_pieces` pieces a passenger read with `need=1` misses are the only urgent ones, until 30 s after its last
-  such read or a reader comes. The window of 25 pieces a player would have was urgent too: from slow peers none of them
-  got complete, and the passenger's pieces past it, their deadlines older, went before its first. On a phone the first
-  piece of a film came after 16 minutes and 51 MB of others. From one peer at 52 kB/s five pieces come in order in 35 s;
-  before, not in 75. The download is as fast as it was.
+  `listener_need_pieces` pieces a passenger read with `need=1` misses are the only urgent ones, until
+  `listener_lead_ms` (30 s) after its last such read or a reader comes. The window of 25 pieces a player would have was
+  urgent too: from slow peers none of them got complete, and the passenger's pieces past it, their deadlines older, went
+  before its first. On a phone the first piece of a film came after 16 minutes and 51 MB of others. From one peer at
+  52 kB/s five pieces come in order in 35 s; before, not in 75. The download is as fast as it was.
 
 ## 0.5.0 - 2026-12-21
 

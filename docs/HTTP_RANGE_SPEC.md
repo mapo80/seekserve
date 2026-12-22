@@ -104,7 +104,7 @@ and must never take the download away from it.
   at most so many pieces. Nothing with `listener_need_pieces` 0, for a `HEAD`, for bytes
   already here, or with `need=1` but no `role=listener` (a player's read as always).
 - While no reader ever came to the file, such a passenger **leads** (app BUG-895): its pieces
-  are the only ones with a deadline, for 30 s after its last such read; those of before are
+  are the only ones with a deadline, for `listener_lead_ms` (30 s) after its last such read; those of before are
   the download's again. The first read of a player takes the lead back.
 - `206` with only the bytes already here, in a row, from the start asked for:
   `Content-Range: bytes a-c/<size>` where `c` is at most the end asked for; the client
