@@ -98,6 +98,9 @@ typedef void (*ss_event_callback_t)(const char* event_json, void* user_data);
 //     deadline. The status says `listener_needs`, how many reads asked.
 //   "listener_lead_ms" (int, milliseconds, default 30000): how long after
 //     the last such read they stay so, while no reader ever came.
+//   "urgent_horizon_ms" (int, milliseconds, default 0 = off): at most so
+//     many of the reader's pieces are urgent as the download brings in this
+//     long, at least "urgent_floor_bytes" (int, default 2621440) of them.
 // config_json key for the system log (optional; read last; app BUG-266):
 //   "log_to_system" (bool, default false): on Android the engine's warnings
 //     and errors also go to logcat, tag "seekserve", from the first engine

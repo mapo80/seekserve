@@ -70,6 +70,32 @@ protected:
         s_ti.reset();
     }
 
+    // The pieces of the next four seconds, at least 1 MB of them.
+    static SchedulerConfig urgent_for_four_seconds() {
+        SchedulerConfig cfg;
+        cfg.hot_window_pieces = 5;
+        cfg.lookahead_pieces = 20;
+        cfg.seek_boost_pieces = 0;
+        cfg.stall_count_threshold = 100;  // the mode stays as it starts
+        cfg.urgent_horizon = std::chrono::seconds(4);
+        cfg.urgent_floor_bytes = 1024 * 1024;
+        return cfg;
+    }
+
+    // libtorrent sets a file's priority on its disk thread.
+    static bool comes_to(lt::file_index_t file, lt::download_priority_t priority) {
+        for (int i = 0; i < 200 && s_handle.file_priority(file) != priority; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return s_handle.file_priority(file) == priority;
+    }
+
+    static void tick_at(StreamingScheduler& sched, int bytes_per_second) {
+        lt::torrent_status status{};
+        status.download_rate = bytes_per_second;
+        sched.tick(s_handle, status);
+    }
+
     void SetUp() override {
         int np = s_ti->num_pieces();
         int last = static_cast<int>(
@@ -236,6 +262,94 @@ TEST_F(StreamingSchedulerTest, NoPendingDeadlinesWhenAllComplete) {
 
     sched.on_range_request(ByteRange{0, 100}, s_handle);
     EXPECT_EQ(sched.active_deadlines(), 0);
+}
+
+// Slow peers complete none of thirty urgent pieces, and the one the player
+// waits for is not even asked while their queues are full of the others (app
+// BUG-897). Pieces of 256 KB here.
+TEST_F(StreamingSchedulerTest, OnlyWhatTheDownloadBringsSoonIsUrgent) {
+    auto sched = make_scheduler(urgent_for_four_seconds());
+    sched.on_range_request(ByteRange{0, 100}, s_handle);
+    EXPECT_EQ(sched.active_deadlines(), 4) << "no speed yet: the floor";
+
+    tick_at(sched, 100'000);
+    EXPECT_EQ(sched.active_deadlines(), 4) << "0.4 MB: the floor";
+    tick_at(sched, 512 * 1024);
+    EXPECT_EQ(sched.active_deadlines(), 8) << "2 MB";
+    tick_at(sched, 50'000'000);
+    EXPECT_EQ(sched.active_deadlines(), 25) << "as many as without the limit";
+}
+
+TEST_F(StreamingSchedulerTest, ThePieceAfterThePlayersIsAlwaysUrgent) {
+    auto cfg = urgent_for_four_seconds();
+    cfg.urgent_floor_bytes = 1;
+    auto sched = make_scheduler(cfg);
+    sched.on_range_request(ByteRange{0, 100}, s_handle);
+    EXPECT_EQ(sched.active_deadlines(), 2);
+}
+
+TEST_F(StreamingSchedulerTest, WithNoHorizonTheUrgentPiecesAreAsBefore) {
+    auto cfg = urgent_for_four_seconds();
+    cfg.urgent_horizon = std::chrono::milliseconds(0);
+    auto sched = make_scheduler(cfg);
+    sched.on_range_request(ByteRange{0, 100}, s_handle);
+    tick_at(sched, 100'000);
+    EXPECT_EQ(sched.active_deadlines(), 25);
+}
+
+// libtorrent keeps a deadline until it is taken away: older than the new
+// ones, it would go first.
+TEST_F(StreamingSchedulerTest, APieceThatLeavesTheWindowIsUrgentNoMore) {
+    auto sched = make_scheduler(urgent_for_four_seconds());
+    sched.on_range_request(ByteRange{0, 100}, s_handle);
+    tick_at(sched, 50'000'000);
+    ASSERT_EQ(s_handle.piece_priority(lt::piece_index_t{24}), lt::top_priority);
+
+    tick_at(sched, 100'000);
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{3}), lt::top_priority);
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{4}), lt::default_priority);
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{24}), lt::default_priority);
+}
+
+// With a file behind it the player's has a higher priority: a piece put back
+// at the default one would come after the rest of the film.
+TEST_F(StreamingSchedulerTest, APieceThatLeavesTheWindowKeepsTheFilesPriority) {
+    const lt::file_index_t file{0};
+    s_handle.file_priority(file, lt::download_priority_t{6});
+    ASSERT_TRUE(comes_to(file, lt::download_priority_t{6}));
+    auto sched = make_scheduler(urgent_for_four_seconds());
+    sched.on_range_request(ByteRange{0, 100}, s_handle);
+    tick_at(sched, 50'000'000);
+
+    tick_at(sched, 100'000);
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{24}), lt::download_priority_t{6});
+
+    s_handle.file_priority(file, lt::default_priority);
+    ASSERT_TRUE(comes_to(file, lt::default_priority));
+}
+
+// Two readers a few pieces apart: the window follows the last one, and the
+// other still waits for its piece.
+TEST_F(StreamingSchedulerTest, APieceJustBehindThePlayheadStaysUrgent) {
+    auto sched = make_scheduler(urgent_for_four_seconds());
+    sched.on_range_request(ByteRange{10 * kPieceLength, 10 * kPieceLength + 100}, s_handle);
+    sched.on_range_request(ByteRange{13 * kPieceLength, 13 * kPieceLength + 100}, s_handle);
+    tick_at(sched, 100'000);
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{10}), lt::top_priority);
+
+    sched.on_range_request(ByteRange{30 * kPieceLength, 30 * kPieceLength + 100}, s_handle);
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{10}), lt::default_priority)
+        << "nobody reads there after a jump";
+}
+
+// The deadlines go all at once at a jump, and leave the low priority.
+TEST_F(StreamingSchedulerTest, ThePiecesLeftBehindByAJumpAreDownloadedAsTheOthers) {
+    auto sched = make_scheduler(urgent_for_four_seconds());
+    sched.on_range_request(ByteRange{0, 100}, s_handle);
+    sched.on_range_request(ByteRange{20 * kPieceLength, 20 * kPieceLength + 100}, s_handle);
+
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{2}), lt::default_priority);
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{20}), lt::top_priority);
 }
 
 // Prefetching the lookahead when libtorrent has no time-critical piece

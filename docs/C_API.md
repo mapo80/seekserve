@@ -57,6 +57,10 @@ how many reads asked.
 While no reader ever came to the file, those pieces are the only urgent ones, for `listener_lead_ms`
 (default 30000; app BUG-895) after the last such read.
 
+`urgent_horizon_ms` (default 0 = off; app BUG-897): at most so many of the reader's pieces are
+urgent as the download brings in this long, at least `urgent_floor_bytes` (default 2621440) of
+them and never fewer than two (`SCHEDULER_POLICY.md`).
+
 `piece_cache_bytes` (default 16 MB): a piece that arrives during a stream is read through
 libtorrent, which has it before it is written to the file (app BUG-236); a stream keeps so
 many bytes of such pieces for its next chunks, always at least one piece.

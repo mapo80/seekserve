@@ -54,10 +54,12 @@ public:
 
 private:
     void set_deadlines(lt::torrent_handle& h);
+    int urgent_pieces() const;
     bool passenger_leads(lt::torrent_handle& h);
     void end_lead(lt::torrent_handle& h);
     std::vector<PieceIndex> lead_with_passenger(lt::torrent_handle& h);
-    void release(lt::torrent_handle& h, PieceIndex piece);
+    void release(lt::torrent_handle& h, const std::vector<PieceIndex>& pieces);
+    void release_deadlines_from(lt::torrent_handle& h, PieceIndex first);
     void evaluate_mode_switch(const lt::torrent_status& status);
 
     SchedulerConfig config_;
@@ -67,9 +69,11 @@ private:
     StreamMode mode_ = StreamMode::StreamingFirst;
     PieceIndex playhead_piece_{0};
     int active_deadlines_{0};
-    // The pieces the last set_deadlines went over: every missing one there
-    // has a deadline of the player's.
+    // The pieces set_deadlines went over since the last jump, but for those
+    // it released: every missing one there has a deadline of the player's.
     PieceWindow deadlines_;
+    // Bytes a second of the download at the last tick; 0 before it.
+    std::int64_t download_rate_{0};
 
     // Seek boost state
     bool seek_boosting_{false};

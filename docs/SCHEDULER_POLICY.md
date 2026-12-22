@@ -55,6 +55,10 @@ With `ss_set_wanted_files` the reader's file has the deadlines and a higher prio
 
 Maximum concurrent deadline pieces: `deadline_budget` (default: 30). This prevents libtorrent from thrashing when too many pieces have deadlines.
 
+Set by the host (app BUG-897), `urgent_horizon` keeps it lower on a slow download: only the pieces it brings in that long are urgent, at least `urgent_floor_bytes` of them and never fewer than two. libtorrent asks for no block of the first urgent piece while its peers' queues hold more than two seconds of the others, so from slow peers thirty at once complete none; a fast download, or a film of a high bitrate, needs them all. The speed is the torrent's at the last tick, so the limit comes down a few seconds after a collapse. The seek boost has only the room this limit leaves it.
+
+A piece past the end of the window loses its deadline and gets its file's priority again; one behind the playhead keeps it until a jump, as another reader may wait for it. A piece of the startup focus released so waits behind the rest of the focus until that ends.
+
 ## Stream Modes
 
 The scheduler operates in three modes with automatic switching:
@@ -94,6 +98,8 @@ struct SchedulerConfig {
     int lookahead_pieces = 20;
     int seek_boost_pieces = 10;
     int deadline_budget = 30;
+    std::chrono::milliseconds urgent_horizon{0};  // 0 = always deadline_budget
+    int64_t urgent_floor_bytes = 2'621'440;
     int seek_boost_duration_ms = 3000;
     int64_t min_contiguous_bytes = 2 * 1024 * 1024;
     int stall_count_threshold = 3;

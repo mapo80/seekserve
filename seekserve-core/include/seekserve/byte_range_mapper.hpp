@@ -12,6 +12,7 @@ public:
 
     PieceSpan map(const ByteRange& range) const;
     int piece_length() const;
+    FileIndex file_index() const;
     std::int64_t file_size() const;
     PieceIndex first_piece() const;
     PieceIndex end_piece() const;

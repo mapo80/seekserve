@@ -100,6 +100,11 @@ struct SchedulerConfig {
     // (app BUG-895): its pieces are the only urgent ones, for this long after
     // its last such read.
     std::chrono::milliseconds listener_lead{30000};
+    // At most so many pieces of the player's are urgent as the download brings
+    // in this long, never fewer than `urgent_floor_bytes` of them nor than two
+    // (app BUG-897). 0 = always up to `deadline_budget`, as before.
+    std::chrono::milliseconds urgent_horizon{0};
+    std::int64_t urgent_floor_bytes = 2'621'440;
 };
 
 struct ServerConfig {

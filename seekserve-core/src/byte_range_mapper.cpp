@@ -35,6 +35,10 @@ PieceSpan ByteRangeMapper::map(const ByteRange& range) const {
     return span;
 }
 
+FileIndex ByteRangeMapper::file_index() const {
+    return file_idx_;
+}
+
 int ByteRangeMapper::piece_length() const { return piece_length_; }
 std::int64_t ByteRangeMapper::file_size() const { return file_size_; }
 PieceIndex ByteRangeMapper::first_piece() const {

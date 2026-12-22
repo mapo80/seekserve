@@ -13,6 +13,18 @@
   before its first. On a phone the first piece of a film came after 16 minutes and 51 MB of others. From one peer at
   52 kB/s five pieces come in order in 35 s; before, not in 75. The download is as fast as it was.
 
+### Fixed — A jump in a film from slow peers waits less
+
+#### Native engine
+
+- **Only the pieces that can come soon are urgent** (app BUG-897), with the new `urgent_horizon_ms` (default 0 = off)
+  and `urgent_floor_bytes`: at most what the download brings in that long, never fewer than two pieces. libtorrent asks
+  for no block of the first urgent piece while its peers' queues hold more than two seconds of the others. With three
+  peers on loopback, the fast one slowing down as the reader jumps, the first piece comes in 11.8 s instead of 14.2 and
+  the fourth in 15.2 instead of 21.4 (medians of 6). A film of a high bitrate from fast peers is served as before.
+- **A piece that leaves the window is urgent no more**, and gets its file's priority again: with a file behind it the
+  reader's is higher than the default. One behind the playhead stays urgent until a jump, for another reader.
+
 ## 0.5.0 - 2026-12-21
 
 ### Added — A private torrent born from a magnet is kept private
