@@ -1,8 +1,18 @@
 # Changelog
 
-## 0.5.4 - 2026-12-22
+## 0.5.5 - 2026-12-22
 
-0.5.1, 0.5.2 and 0.5.3 were never published: their fixes are here, 0.5.2 did not compile for Android.
+0.5.1 to 0.5.4 were never published: their fixes are here, 0.5.2 did not compile for Android.
+
+### Fixed — The trackers are really asked again
+
+#### Native engine
+
+- **`ss_force_reannounce` did nothing** (app BUG-900): libtorrent, asked for all the trackers at once, works on copies
+  of them (fixed there in April 2026, `c3f91250f`). They are asked one by one, by address: those not reached at once,
+  those that answered after their own `min interval`. One that refused, or with a request under way, is left to
+  libtorrent. The log says how many of each, how many answered and how many announces failed, never which. A client that
+  calls it on a timer should do so more and more rarely: now each call has its cost.
 
 ### Fixed — The last blocks of the piece a reader waits for no longer stay with a slow peer
 
