@@ -72,6 +72,9 @@ protected:
         config_.auth_token = "tok";
         config_.scheduler.listener_need_pieces = 2;
         config_.scheduler.listener_need_deadline = std::chrono::milliseconds(300);
+        // A reader is helped as the app asks: alone it would wait for minutes here.
+        config_.scheduler.startup_focus_bytes = 8 * 1024 * 1024;
+        config_.scheduler.wait_focus_after = std::chrono::seconds(5);
     }
 
     void TearDown() override {
@@ -104,6 +107,26 @@ protected:
                   "&x.pe=127.0.0.1:" + std::to_string(seeder_->listen_port());
     }
 
+    // The film downloads, a piece about every five seconds; nobody reads it yet.
+    void download_slowly(SeekServeEngine& engine, std::string& id, std::string& url) {
+        proxy_.limit_download(kPieceSize / 5);
+        ASSERT_TRUE(engine.start_server());
+        const auto added = engine.add_torrent(magnet_, "", torrent_file());
+        ASSERT_TRUE(added);
+        id = added.value();
+        for (int i = 0; i < 100 && !engine.select_file(id, 0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        const auto stream = engine.get_stream_url(id, 0);
+        ASSERT_TRUE(stream);
+        url = stream.value();
+    }
+
+    static std::string piece_range(int piece) {
+        const auto from = static_cast<std::int64_t>(piece) * kPieceSize;
+        return "bytes=" + std::to_string(from) + "-" + std::to_string(from + kPieceSize - 1);
+    }
+
     fs::path dir_;
     test::LoopbackSocks5 proxy_;
     SeekServeEngine::Config config_;
@@ -113,20 +136,13 @@ protected:
 
 TEST_F(PassengerLeads, WithSlowPeersItsPiecesComeInOrder) {
     ASSERT_NE(proxy_.port(), 0);
-    proxy_.limit_download(kPieceSize / 5);  // a piece every five seconds
     SeekServeEngine engine(config_);
-    ASSERT_TRUE(engine.start_server());
-    auto id = engine.add_torrent(magnet_, "", torrent_file());
-    ASSERT_TRUE(id);
-    for (int i = 0; i < 100 && !engine.select_file(id.value(), 0); ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-    const auto url = engine.get_stream_url(id.value(), 0);
-    ASSERT_TRUE(url);
-    const auto passenger = url.value() + "&role=listener&need=1";
+    std::string id, url;
+    ASSERT_NO_FATAL_FAILURE(download_slowly(engine, id, url));
+    const auto passenger = url + "&role=listener&need=1";
     // The window of a player that never came is urgent already, as on the
     // phone, where the passenger comes a moment after the download starts.
-    const auto status_now = [&] { return json::parse(engine.get_status_json(id.value())); };
+    const auto status_now = [&] { return json::parse(engine.get_status_json(id)); };
     for (int i = 0; i < 100 && status_now().value("active_deadlines", 0) <= 2; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
@@ -136,10 +152,7 @@ TEST_F(PassengerLeads, WithSlowPeersItsPiecesComeInOrder) {
     int next = 0;
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(75);
     while (next < kRead && std::chrono::steady_clock::now() < until) {
-        const auto from = static_cast<std::int64_t>(next) * kPieceSize;
-        const auto range =
-            "bytes=" + std::to_string(from) + "-" + std::to_string(from + kPieceSize - 1);
-        if (http_status(passenger, range) == 206) ++next;
+        if (http_status(passenger, piece_range(next)) == 206) ++next;
         else std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
     const auto status = status_now();
@@ -147,6 +160,32 @@ TEST_F(PassengerLeads, WithSlowPeersItsPiecesComeInOrder) {
     // The rest goes on downloading meanwhile, but does not come first.
     EXPECT_LE(status.value("total_download", std::int64_t{0}), 2 * kRead * kPieceSize)
         << status.dump();
+}
+
+// The film is opened while it downloads: the player does not wait for the
+// passenger's place to be served first. That the passenger's pieces lose their
+// deadlines is in the scheduler's unit tests: here it costs about a piece.
+TEST_F(PassengerLeads, AReaderThatComesGoesFirst) {
+    ASSERT_NE(proxy_.port(), 0);
+    SeekServeEngine engine(config_);
+    std::string id, url;
+    ASSERT_NO_FATAL_FAILURE(download_slowly(engine, id, url));
+    const auto passenger = url + "&role=listener&need=1";
+    const auto status_now = [&] { return json::parse(engine.get_status_json(id)); };
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(40);
+    while (http_status(passenger, piece_range(0)) != 206 &&
+           std::chrono::steady_clock::now() < until) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    http_status(passenger, piece_range(1));  // it leads: the next is urgent
+
+    constexpr int kPlace = 20;
+    const auto before = status_now().value("total_download", std::int64_t{0});
+    EXPECT_EQ(http_status(url, piece_range(kPlace)), 206);
+    const auto after = status_now();
+    EXPECT_EQ(after.value("playhead_piece", -1), kPlace) << after.dump();
+    EXPECT_LE(after.value("total_download", std::int64_t{0}) - before, 6 * kPieceSize)
+        << after.dump();
 }
 
 }  // namespace
