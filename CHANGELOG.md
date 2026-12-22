@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.6 - 2026-12-22
+
+### Changed — libtorrent brought up to date
+
+#### Native engine
+
+- **libtorrent from January 2026 to a fixed commit of `RC_2_1`** (`f842b09db`, after 2.1.3), with eleven months of
+  fixes, security ones included (app #542). Update for them. Resume data written by the versions before is read, and
+  the bytes are kept.
+- **What its new version does otherwise by default is set back** (`measured_settings.cpp`): files through
+  `mmap_disk_io`, 1 MiB waiting for the disk, 500 requests to a peer, files written with `pwrite`.
+- **`tracker_answer_timeout`**, a new key of the configuration (seconds, 30 as before): how long a tracker has to
+  answer. libtorrent's own is 10 now.
+- **WebTorrent is built only with `SEEKSERVE_ENABLE_WEBTORRENT=ON`**: libtorrent builds it by default now, and WebRTC
+  does not go through the SOCKS proxy. A build where the two disagree stops.
+- **Patches**: `0001` follows the new error of a short read; `0003-count-a-passed-piece-as-had` is gone, being
+  upstream; `0003-ask-busy-peers-for-urgent-blocks` is new: since 2.1.2 a peer with 2 seconds of requests out was no
+  longer asked for the blocks a reader waits for.
+
 ## 0.5.5 - 2026-12-22
 
 0.5.1 to 0.5.4 were never published: their fixes are here, 0.5.2 did not compile for Android.
