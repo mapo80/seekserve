@@ -20,6 +20,7 @@ add_executable(seekserve-unit-tests
     unit/test_piece_reader.cpp
     unit/test_wait_piece.cpp
     unit/test_tracker_list.cpp
+    unit/test_tracker_turn.cpp
     unit/test_wait_focus.cpp
     unit/test_listener_need.cpp
     unit/test_peer_share.cpp
@@ -64,6 +65,7 @@ add_executable(seekserve-integration-tests
     integration/test_multi_file_torrent.cpp
     integration/test_passenger_leads.cpp
     integration/test_stuck_blocks.cpp
+    integration/test_reannounce.cpp
     integration/test_upload_tap.cpp
 )
 

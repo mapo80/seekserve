@@ -128,9 +128,12 @@ ss_error_t ss_add_torrent_with_file(SeekServeEngine* engine, const char* magnet,
                                     const char* torrent_path,
                                     char* out_torrent_id, int32_t out_len);
 
-// Force immediate reannounce to all trackers, bypassing libtorrent's exponential
-// backoff. Useful when SOCKS5/Tor is active (DHT disabled) and the initial tracker
-// announce fails because Tor circuits are not yet cached.
+// Asks the trackers again now, bypassing libtorrent's growing wait (17, 55, 117
+// seconds...). Useful when SOCKS5/Tor is active (DHT disabled) and the initial
+// announces fail because Tor circuits are not yet cached. Asked: those not reached,
+// and those that answered, once their own `min interval` has passed. Left to
+// libtorrent: those that refused (a failure, an HTTP error) or with a request under
+// way. How often to call it is the caller's choice.
 ss_error_t ss_force_reannounce(SeekServeEngine* engine, const char* torrent_id);
 
 // List active torrent IDs (returns JSON array: ["id1","id2",...])

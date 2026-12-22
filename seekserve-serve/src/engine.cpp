@@ -4,6 +4,7 @@
 #include "seekserve/file_source.hpp"
 #include "read_numbers.hpp"
 #include "seekserve/tracker_list.hpp"
+#include "seekserve/tracker_turn.hpp"
 #include "seekserve/wait_piece.hpp"
 
 #include <spdlog/spdlog.h>
@@ -529,8 +530,23 @@ Result<void> SeekServeEngine::force_reannounce(const TorrentId& id) {
     if (!handle.is_valid()) {
         return make_error_code(errc::torrent_not_found);
     }
-    handle.force_reannounce();
-    spdlog::info("Engine: force reannounce for torrent {}", id);
+    // One by one, by address: asked for all of them at once this libtorrent
+    // works on copies and asks none (app BUG-900), and by its place in the list
+    // one could be another by then.
+    try {
+        const auto trackers = handle.trackers();
+        for (const auto& tracker : trackers) {
+            if (tracker_turn(tracker) == TrackerTurn::ask) handle.force_reannounce(0, tracker.url);
+        }
+        const auto tally = tracker_tally(trackers);
+        spdlog::info("Engine: trackers of torrent {} asked again {}, refused {}, under way {}; "
+                     "until now answered {}, failures {}",
+                     id, tally.ask, tally.refused, tally.under_way, tally.answered, tally.failures);
+    } catch (const std::exception& e) {
+        // The torrent went in between.
+        spdlog::debug("Engine: no reannounce for {}: {}", id, e.what());
+        return make_error_code(errc::torrent_not_found);
+    }
     return {};
 }
 
