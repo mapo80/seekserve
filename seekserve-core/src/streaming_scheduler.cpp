@@ -6,6 +6,13 @@
 
 namespace seekserve {
 
+namespace {
+
+// How much later each of the pieces a leading passenger waits for is due.
+constexpr std::chrono::milliseconds kBetweenPassengerPieces{50};
+
+}  // namespace
+
 StreamingScheduler::StreamingScheduler(SchedulerConfig config,
                                        PieceAvailabilityIndex& avail,
                                        ByteRangeMapper& mapper)
@@ -39,6 +46,11 @@ bool StreamingScheduler::on_range_request(const ByteRange& range, lt::torrent_ha
     }
 
     playhead_piece_ = new_playhead;
+    // The player leads now: what was urgent for the passenger alone is older
+    // than its deadlines, and would go first.
+    for (const auto p : passenger_pieces_) release(handle, p);
+    passenger_pieces_.clear();
+    passenger_from_.reset();
     set_deadlines(handle);
     return new_place;
 }
@@ -48,6 +60,11 @@ std::vector<PieceIndex> StreamingScheduler::on_listener_need(const ByteRange& ra
     std::lock_guard lock(mu_);
     if (config_.listener_need_pieces <= 0) return {};
     auto from = std::max(mapper_.map(range).first, mapper_.first_piece());
+    if (!requested_) {
+        passenger_from_ = from;
+        passenger_at_ = std::chrono::steady_clock::now();
+        return lead_with_passenger(handle);
+    }
     auto pieces = listener_need_pieces(from, mapper_.end_piece(), deadlines_,
                                        config_.listener_need_pieces, avail_);
     const auto deadline_ms = static_cast<int>(config_.listener_need_deadline.count());
@@ -83,7 +100,11 @@ void StreamingScheduler::tick(lt::torrent_handle& handle, const lt::torrent_stat
     }
 
     evaluate_mode_switch(status);
-    set_deadlines(handle);
+    if (passenger_leads()) {
+        lead_with_passenger(handle);
+    } else {
+        set_deadlines(handle);
+    }
 }
 
 StreamMode StreamingScheduler::current_mode() const {
@@ -109,6 +130,45 @@ bool StreamingScheduler::is_seek_boosting() const {
 int StreamingScheduler::stall_count() const {
     std::lock_guard lock(mu_);
     return stall_count_;
+}
+
+bool StreamingScheduler::passenger_leads() {
+    if (!passenger_from_) return false;
+    if (std::chrono::steady_clock::now() - passenger_at_ < config_.listener_lead) return true;
+    passenger_from_.reset();
+    passenger_pieces_.clear();
+    return false;
+}
+
+std::vector<PieceIndex> StreamingScheduler::lead_with_passenger(lt::torrent_handle& h) {
+    const auto pieces = listener_need_pieces(*passenger_from_, mapper_.end_piece(), PieceWindow{},
+                                             config_.listener_need_pieces, avail_);
+    const auto still = [&](PieceIndex p) {
+        return std::find(pieces.begin(), pieces.end(), p) != pieces.end();
+    };
+    for (PieceIndex p = deadlines_.first; p < deadlines_.end; ++p) {
+        if (!still(p)) release(h, p);
+    }
+    deadlines_ = PieceWindow{};
+    for (const auto p : passenger_pieces_) {
+        if (!still(p)) release(h, p);
+    }
+    // One after the other, in the film's order.
+    auto deadline = config_.listener_need_deadline;
+    for (const auto p : pieces) {
+        h.set_piece_deadline(lt::piece_index_t{p}, static_cast<int>(deadline.count()));
+        deadline += kBetweenPassengerPieces;
+    }
+    passenger_pieces_ = pieces;
+    active_deadlines_ = static_cast<int>(pieces.size());
+    return pieces;
+}
+
+// libtorrent leaves the low priority on a piece that lost its deadline.
+void StreamingScheduler::release(lt::torrent_handle& h, PieceIndex piece) {
+    if (avail_.is_complete(piece)) return;
+    h.reset_piece_deadline(lt::piece_index_t{piece});
+    h.piece_priority(lt::piece_index_t{piece}, lt::default_priority);
 }
 
 void StreamingScheduler::set_deadlines(lt::torrent_handle& h) {

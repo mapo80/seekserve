@@ -5,6 +5,7 @@
 #include <cstring>
 #include <string>
 
+#include <libtorrent/download_priority.hpp>
 #include <libtorrent/session.hpp>
 #include <libtorrent/add_torrent_params.hpp>
 #include <libtorrent/create_torrent.hpp>
@@ -728,6 +729,78 @@ TEST_F(StreamingSchedulerTest, APassengerNeedAsksItsPiecesAndLeavesThePlayerAlon
     // The player's first request is still its first: a new place.
     EXPECT_TRUE(sched.on_range_request(ByteRange{0, 100}, s_handle));
     EXPECT_EQ(sched.playhead_piece(), 0);
+}
+
+// Nobody watches (app BUG-895): only what the passenger waits for is urgent,
+// not the window a player would have, over which slow peers complete nothing.
+TEST_F(StreamingSchedulerTest, WithNoPlayerThePassengersPiecesAreTheOnlyUrgentOnes) {
+    SchedulerConfig cfg;
+    cfg.listener_need_pieces = 2;
+    auto sched = make_scheduler(cfg);
+    lt::torrent_status status{};
+    status.download_rate = 1'000'000;
+    sched.tick(s_handle, status);
+    ASSERT_GT(sched.active_deadlines(), 2);
+
+    EXPECT_EQ(sched.on_listener_need(ByteRange{0, 100}, s_handle),
+              (std::vector<PieceIndex>{0, 1}));
+    EXPECT_EQ(sched.active_deadlines(), 2);
+    sched.tick(s_handle, status);
+    EXPECT_EQ(sched.active_deadlines(), 2) << "the tick brought the window back";
+    // A piece with a deadline has the top priority, and libtorrent leaves the
+    // lowest on one that lost it: the others are the download's again.
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{0}), lt::top_priority);
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{5}), lt::default_priority);
+
+    // The film goes on: the next two, from where the passenger is.
+    avail_->mark_complete(0);
+    sched.on_piece_complete(0);
+    EXPECT_EQ(sched.on_listener_need(ByteRange{kPieceLength, kPieceLength + 100}, s_handle),
+              (std::vector<PieceIndex>{1, 2}));
+    // The end of the file, read before the rest: those of before go.
+    EXPECT_EQ(sched.on_listener_need(ByteRange{30 * kPieceLength, 30 * kPieceLength + 100},
+                                     s_handle),
+              (std::vector<PieceIndex>{30, 31}));
+    EXPECT_EQ(sched.active_deadlines(), 2);
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{1}), lt::default_priority);
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{30}), lt::top_priority);
+}
+
+TEST_F(StreamingSchedulerTest, APlayerThatComesTakesTheLead) {
+    SchedulerConfig cfg;
+    cfg.hot_window_pieces = 5;
+    cfg.lookahead_pieces = 20;
+    cfg.listener_need_pieces = 2;
+    auto sched = make_scheduler(cfg);
+    sched.on_listener_need(ByteRange{30 * kPieceLength, 30 * kPieceLength + 100}, s_handle);
+
+    EXPECT_TRUE(sched.on_range_request(ByteRange{0, 100}, s_handle)) << "its first: a new place";
+    EXPECT_EQ(sched.active_deadlines(), 25);
+    EXPECT_EQ(s_handle.piece_priority(lt::piece_index_t{30}), lt::default_priority)
+        << "older than the player's, it would go first";
+    EXPECT_EQ(sched.on_listener_need(ByteRange{0, 100}, s_handle),
+              (std::vector<PieceIndex>{25, 26}));
+    lt::torrent_status status{};
+    status.download_rate = 1'000'000;
+    sched.tick(s_handle, status);
+    EXPECT_EQ(sched.active_deadlines(), 25);
+}
+
+// A passenger that went, or that has all it needs for now, leads no more.
+TEST_F(StreamingSchedulerTest, APassengerThatAsksNoMoreGivesTheWindowBack) {
+    SchedulerConfig cfg;
+    cfg.listener_need_pieces = 2;
+    cfg.listener_lead = std::chrono::milliseconds(30);
+    auto sched = make_scheduler(cfg);
+    sched.on_listener_need(ByteRange{0, 100}, s_handle);
+    lt::torrent_status status{};
+    status.download_rate = 1'000'000;
+    sched.tick(s_handle, status);
+    ASSERT_EQ(sched.active_deadlines(), 2);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    sched.tick(s_handle, status);
+    EXPECT_GT(sched.active_deadlines(), 2);
 }
 
 TEST_F(StreamingSchedulerTest, APassengerNeedLeavesOutThePlayersDeadlines) {

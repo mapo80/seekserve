@@ -93,6 +93,7 @@ typedef void (*ss_event_callback_t)(const char* event_json, void* user_data);
 //   "listener_need_pieces" (int, default 0 = never): a passenger read
 //     (role=listener) with need=1 that finds nothing asks for its first so
 //     many missing pieces, outside the player's deadlines, at each such read.
+//     While no reader ever came to the file they are the only urgent ones.
 //   "listener_need_deadline_ms" (int, milliseconds, default 0): their
 //     deadline. The status says `listener_needs`, how many reads asked.
 // config_json key for the system log (optional; read last; app BUG-266):

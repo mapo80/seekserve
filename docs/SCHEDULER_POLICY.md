@@ -45,7 +45,7 @@ Off by default, set by the host (app BUG-228, BUG-231, BUG-246):
 
 ## A passenger
 
-A read with `role=listener` (something that follows the film, as a subtitle generator) never moves the playhead nor its deadlines. With `need=1`, sent only while the film waits for it, its first `listener_need_pieces` missing pieces get `listener_need_deadline`, outside the player's budget (app BUG-831).
+A read with `role=listener` (something that follows the film, as a subtitle generator) never moves the playhead nor its deadlines. With `need=1`, sent only while the film waits for it, its first `listener_need_pieces` missing pieces get `listener_need_deadline`, outside the player's budget (app BUG-831). While no reader ever came, the passenger leads: its pieces are the only ones with a deadline, for `listener_lead` after its last such read (app BUG-895).
 
 ## Two wanted files
 
@@ -104,5 +104,6 @@ struct SchedulerConfig {
     std::chrono::milliseconds wait_focus_after{0};   // 0 = never
     int listener_need_pieces = 0;                    // 0 = never
     std::chrono::milliseconds listener_need_deadline{0};
+    std::chrono::milliseconds listener_lead{30000};
 };
 ```

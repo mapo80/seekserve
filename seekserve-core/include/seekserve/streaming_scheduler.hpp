@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mutex>
+#include <optional>
 #include <chrono>
 #include <vector>
 
@@ -30,6 +31,11 @@ public:
     // DEC-1080): its first `listener_need_pieces` missing pieces, outside the
     // player's deadlines, get `listener_need_deadline`. The player's position,
     // its new place and its seek boost stay as they are. The pieces asked.
+    // While no reader ever came the passenger leads (app BUG-895): its pieces
+    // are the only ones with a deadline, for `listener_lead` after its last
+    // read. libtorrent serves deadlines by age and in parallel: with a window
+    // of 25 renewed at each tick, slow peers complete none of them, and a
+    // passenger's own pieces past the window, older, go before its first.
     std::vector<PieceIndex> on_listener_need(const ByteRange& range, lt::torrent_handle& handle);
 
     // Called when a piece finishes downloading.
@@ -48,6 +54,9 @@ public:
 
 private:
     void set_deadlines(lt::torrent_handle& h);
+    bool passenger_leads();
+    std::vector<PieceIndex> lead_with_passenger(lt::torrent_handle& h);
+    void release(lt::torrent_handle& h, PieceIndex piece);
     void evaluate_mode_switch(const lt::torrent_status& status);
 
     SchedulerConfig config_;
@@ -66,6 +75,12 @@ private:
     std::chrono::steady_clock::time_point seek_boost_start_;
     // Whether a range request came already: the first one is a new place.
     bool requested_ = false;
+
+    // Where the passenger that leads read last, and when; none without it.
+    std::optional<PieceIndex> passenger_from_;
+    std::chrono::steady_clock::time_point passenger_at_{};
+    // The pieces that have a deadline for it.
+    std::vector<PieceIndex> passenger_pieces_;
 
     int stall_count_{0};
     mutable std::mutex mu_;

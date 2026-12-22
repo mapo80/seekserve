@@ -96,6 +96,10 @@ struct SchedulerConfig {
     // `listener_need_deadline`, again at each such read. 0 = never, as before.
     int listener_need_pieces = 0;
     std::chrono::milliseconds listener_need_deadline{0};
+    // While no reader ever came to the file, the passenger that asks leads
+    // (app BUG-895): its pieces are the only urgent ones, for this long after
+    // its last such read.
+    std::chrono::milliseconds listener_lead{30000};
 };
 
 struct ServerConfig {
