@@ -16,6 +16,7 @@ add_library(seekserve-core STATIC
     src/listener_need.cpp
     src/peer_share.cpp
     src/peer_share_plugin.cpp
+    src/measured_settings.cpp
     src/upload_tap.cpp
     src/piece_cache.cpp
     src/byte_source.cpp
@@ -45,4 +46,11 @@ target_link_libraries(seekserve-core
         Boost::system
         spdlog::spdlog
         unofficial::sqlite3::sqlite3
+)
+
+# What the build asked for, so that session_manager.cpp can check what
+# libtorrent was really built with
+target_compile_definitions(seekserve-core
+    PUBLIC
+        SEEKSERVE_WEBTORRENT=$<BOOL:${SEEKSERVE_ENABLE_WEBTORRENT}>
 )

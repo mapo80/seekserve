@@ -1431,13 +1431,15 @@ TEST_F(MultiFileTorrent, TheReadersFileGoesOnAsADownload) {
         EXPECT_EQ(http_status(url.value(), "bytes=0-99"), 404);
     }
 
-    // Half of the file later, the hundred pieces that had a deadline are
-    // not the ones that came.
+    // Half of the file later, the hundred pieces that had a deadline are not
+    // the ones that came: with the deadlines left there 99 or 100 of them are.
+    // Without, the pieces come in a run from a place at random, and as many
+    // as 78 of the hundred were seen in it.
     proxy.limit_download(512 * 1024);
     ASSERT_TRUE(wait_for([&] {
         return bytes_of(wanted_file(status_of(engine, id), e02)) >= size_of(kE02) / 2;
     })) << engine.get_status_json(id);
-    EXPECT_LT(stretches_there(kE02, 100), 60) << engine.get_status_json(id);
+    EXPECT_LT(stretches_there(kE02, 100), 95) << engine.get_status_json(id);
 
     proxy.limit_download(0);
     ASSERT_TRUE(wait_for([&] { return completed.has(e02); })) << engine.get_status_json(id);

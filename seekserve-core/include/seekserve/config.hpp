@@ -36,6 +36,10 @@ struct SessionConfig {
     // libtorrent's min_reconnect_time: how long a peer that was let go waits
     // before it is taken back (multiplied by its failure count).
     std::chrono::seconds min_reconnect_time{60};
+    // libtorrent's tracker_completion_timeout: how long a tracker has to
+    // answer before it counts as not reached (its own default is 10 s in
+    // RC_2_1 after 2.1.3, 9bf9b7ae1: few for a tracker behind Tor).
+    std::chrono::seconds tracker_answer_timeout{30};
     // How often each connection of a torrent is read for who gave and got
     // how many bytes of pieces, besides when it closes and at the tick after
     // a status (app DEC-995, DEC-996, BUG-792; PeerShareBook). 0 = never, as

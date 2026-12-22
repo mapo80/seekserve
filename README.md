@@ -74,9 +74,9 @@ The SDK ships with three Flutter packages:
 - **Torrent control** — pause, resume into the download queue or start outside it for streaming, force reannounce, recheck the pieces on disk, take trackers away from a torrent, list torrents
 - **Resume data** — each torrent's resume data kept in the cache database without peer addresses, and torrents restored from it at start (paused, with their metadata)
 - **Proxy** — a SOCKS5 proxy for every peer and tracker connection (`proxy_*` config keys, `ss_set_proxy`); a CA file for HTTPS trackers (`ca_cert_file`)
-- **libtorrent patch** — `patches/libtorrent/0001-part-file-export-a-slot-without-this-file.patch`, applied by CMake: exporting a part-file slot that holds only another file's part no longer fails with "End of file"
+- **libtorrent patch** — `patches/libtorrent/0001-part-file-export-a-slot-without-this-file.patch`, applied by CMake: exporting a part-file slot that holds only another file's part no longer fails with "file too short"
 - **libtorrent patch** — `patches/libtorrent/0002-a-deadline-that-asks-a-second-peer.patch`: a flag of `set_piece_deadline` for a piece whose last blocks a slow peer holds; without it nothing changes
-- **libtorrent patch** — `patches/libtorrent/0003-count-a-passed-piece-as-had.patch`: libtorrent's own fix of April 2026, a torrent is not finished with a wanted piece still to come
+- **libtorrent patch** — `patches/libtorrent/0003-ask-busy-peers-for-urgent-blocks.patch`: a peer with 3 seconds of requests out is still asked for the blocks a reader waits for, as before libtorrent 2.1.2
 - **Offline cache** — SQLite-backed, LRU eviction, quota enforcement, offline-ready detection
 - **C API** — opaque handle, JSON data exchange, callback events — ready for Flutter FFI / Dart `ffigen`
 - **REST control API** — add/remove torrents, list files, select streams, monitor status via JSON
@@ -111,7 +111,7 @@ The SDK ships with three Flutter packages:
 - **ManagerScope** — InheritedWidget providing `SsTorrentManager` to the entire widget tree
 
 ### WebTorrent
-- **WebRTC peer connections** via libdatachannel (libtorrent master branch)
+- **WebRTC peer connections** via libdatachannel (libtorrent)
 - **STUN server** configured automatically (`stun.l.google.com:19302`)
 - **WebTorrent trackers** supported via `extra_trackers` config (e.g. `wss://tracker.webtorrent.dev`)
 - **Compile-time toggle** — `SEEKSERVE_ENABLE_WEBTORRENT=ON/OFF`, graceful fallback to standard BitTorrent
@@ -563,7 +563,7 @@ The status bar updates every second showing progress, download rate, peer count,
     (static lib)      Boost.Asio
          |
          v
-    libtorrent (submodule, master branch)
+    libtorrent (submodule, a commit of RC_2_1)
     /          \
    v            v
  Boost       libdatachannel (WebTorrent)
@@ -720,10 +720,10 @@ seekserve/
 |-- CMakePresets.json           Build presets: debug, release, asan, tsan
 |-- vcpkg.json                  Dependency manifest (Boost, spdlog, sqlite3, OpenSSL, etc.)
 |-- setup.sh                    One-command bootstrap: vcpkg + submodules + build
-|-- .gitmodules                 libtorrent submodule (master branch)
+|-- .gitmodules                 libtorrent submodule (a commit of RC_2_1)
 |
 |-- extern/
-|   +-- libtorrent/             Git submodule (arvidn/libtorrent@master)
+|   +-- libtorrent/             Git submodule (arvidn/libtorrent, a commit of RC_2_1)
 |       +-- deps/
 |           +-- libdatachannel/ WebRTC Data Channels (WebTorrent)
 |           +-- libjuice/       ICE / NAT traversal
@@ -1632,6 +1632,7 @@ Engine configuration is passed as JSON to `ss_engine_create()` (C API) or via `S
 | `resume_save_interval` | `0` | Seconds between saves of a torrent that changed while the servers run; `0` = only on events |
 | `close_redundant_connections` | `true` | With every wanted piece there, disconnect the seeds; `false` keeps them for the next file of a pack |
 | `min_reconnect_time` | `60` | Seconds before a peer that was let go is taken back |
+| `tracker_answer_timeout` | `30` | Seconds a tracker has to answer before it counts as not reached |
 
 The keys of the stream servers, of the start of a stream, of a passenger and of the sharing are in [docs/C_API.md](docs/C_API.md).
 
@@ -1752,7 +1753,7 @@ Builds for all platforms, strips Android `.so` files (109 MB -> 6-15 MB), and co
 
 ## WebTorrent
 
-SeekServe supports WebTorrent (WebRTC-based BitTorrent) via libtorrent's master branch and libdatachannel.
+SeekServe supports WebTorrent (WebRTC-based BitTorrent) via libtorrent and libdatachannel.
 
 ### How It Works
 
@@ -1824,7 +1825,7 @@ The SDK falls back to standard BitTorrent only. Binary size decreases by ~30%.
 
 | Dependency | Source | Purpose |
 |------------|--------|---------|
-| [libtorrent](https://github.com/arvidn/libtorrent) | Git submodule (master), with `patches/libtorrent/` applied by CMake | BitTorrent protocol, piece management, WebTorrent |
+| [libtorrent](https://github.com/arvidn/libtorrent) | Git submodule (a commit of RC_2_1), with `patches/libtorrent/` applied by CMake | BitTorrent protocol, piece management, WebTorrent |
 | [libdatachannel](https://github.com/nicknacknow/libdatachannel) | Nested submodule (via libtorrent) | WebRTC Data Channels for WebTorrent |
 | Boost (Asio, Beast, JSON, System) | vcpkg | HTTP server, async I/O, JSON parsing |
 | [OpenSSL](https://www.openssl.org/) | vcpkg | TLS for libtorrent + libdatachannel |

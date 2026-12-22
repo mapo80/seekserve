@@ -2,7 +2,7 @@
 
 ## Overview
 
-SeekServe is a C++ SDK for torrent-based video streaming over HTTP. It downloads torrent content, serves it via an HTTP Range server on loopback, and provides intelligent piece scheduling for smooth playback. Supports both standard BitTorrent and WebTorrent (WebRTC) peers via libtorrent master + libdatachannel; the mobile builds leave WebTorrent out (`SEEKSERVE_ENABLE_WEBTORRENT=OFF`), because WebRTC ignores the SOCKS5 proxy.
+SeekServe is a C++ SDK for torrent-based video streaming over HTTP. It downloads torrent content, serves it via an HTTP Range server on loopback, and provides intelligent piece scheduling for smooth playback. Supports both standard BitTorrent and WebTorrent (WebRTC) peers via libtorrent + libdatachannel; the mobile builds leave WebTorrent out (`SEEKSERVE_ENABLE_WEBTORRENT=OFF`), because WebRTC ignores the SOCKS5 proxy.
 
 ## Modules
 
@@ -38,7 +38,7 @@ SeekServeEngine (facade)
 
 | Library | Source | Purpose |
 |---|---|---|
-| libtorrent | Git submodule (`extern/libtorrent`, master branch) | Torrent protocol, piece management |
+| libtorrent | Git submodule (`extern/libtorrent`, a commit of RC_2_1) | Torrent protocol, piece management |
 | libdatachannel | Submodule of libtorrent | WebRTC data channels for WebTorrent |
 | Boost (individual) | vcpkg | Asio, Beast, utility libs |
 | SQLite3 | vcpkg | Offline cache database |
@@ -100,5 +100,5 @@ SeekServeEngine (facade)
 - **Two ways to read a piece**: from disk once it is written; through `read_piece()` while libtorrent has it but has not written it yet (`piece_cache_bytes`).
 - **Separate io_context**: Engine owns its own io_context rather than sharing with libtorrent, for clean lifecycle.
 - **removed_ids_ set**: Guards alert handlers against late alerts for already-removed torrents, avoiding race with session manager.
-- **libtorrent master**: Required for WebTorrent support (WebRTC via libdatachannel). Uses ABI v100 with breaking API changes vs RC_2_0.
+- **libtorrent, a fixed commit of RC_2_1**: its maintenance branch, where its fixes come first; a commit and not the branch, so that a build is always the same. What 2.1 changed by default is set back in `measured_settings.cpp`, where the app was measured with other values. Needed for WebTorrent support (WebRTC via libdatachannel), which is built only with `SEEKSERVE_ENABLE_WEBTORRENT=ON`.
 - **Backend-centralized persistence**: Torrent URIs persisted in C++ SQLite, not Flutter/Dart. Works for all consumers (Flutter, REST, CLI).

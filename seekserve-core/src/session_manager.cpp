@@ -1,4 +1,5 @@
 #include "seekserve/session_manager.hpp"
+#include "seekserve/measured_settings.hpp"
 
 #include <libtorrent/magnet_uri.hpp>
 #include <libtorrent/load_torrent.hpp>
@@ -12,12 +13,18 @@
 
 #include <fstream>
 
+// WebRTC talks to its peers over UDP, outside the SOCKS proxy: with WebTorrent
+// not asked for, a libtorrent built with it must not reach an app.
+#if TORRENT_USE_RTC && !SEEKSERVE_WEBTORRENT
+#error "libtorrent is built with WebTorrent, SEEKSERVE_ENABLE_WEBTORRENT is OFF"
+#endif
+
 namespace seekserve {
 
 TorrentSessionManager::TorrentSessionManager(const SessionConfig& config)
     : config_(config)
 {
-    lt::session_params params{make_settings(config)};
+    auto params = measured_session(make_settings(config));
     // Who gave and got bytes of pieces, counted by each connection (app
     // DEC-995, DEC-996, BUG-792).
     if (config_.peer_share_interval.count() > 0) {
@@ -121,6 +128,7 @@ lt::settings_pack TorrentSessionManager::make_settings(const SessionConfig& conf
     }
 #endif
 
+    keep_measured_settings(sp, config);
     apply_proxy_settings(sp, config.proxy);
 
     return sp;

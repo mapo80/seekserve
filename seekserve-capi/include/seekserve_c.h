@@ -37,6 +37,8 @@ typedef void (*ss_event_callback_t)(const char* event_json, void* user_data);
 //     of a pack starts at once (app BUG-198).
 //   "min_reconnect_time" (int, seconds, default 60): how long a peer that
 //     was let go waits before it is taken back.
+//   "tracker_answer_timeout" (int, seconds, default 30): how long a tracker
+//     has to answer before it counts as not reached (app #542).
 //   "peer_share_interval" (int, seconds, default 0 = never): how often each
 //     connection of a torrent is read, besides when it closes and at the
 //     tick after a status, for the bytes

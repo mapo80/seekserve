@@ -76,6 +76,7 @@ Downloads, sharing and resume data:
 | `resume_save_interval` | 0 = only on events | Seconds between saves of a torrent that changed |
 | `close_redundant_connections` | `true` | With every wanted piece there, disconnect the seeds; `false` keeps them for the next file of a pack |
 | `min_reconnect_time` | 60 | Seconds before a peer that was let go is taken back |
+| `tracker_answer_timeout` | 30 | Seconds a tracker has to answer before it counts as not reached |
 | `share_when_finished` | `true` | `false`: a torrent with every wanted piece gives almost nothing (a byte a second) and makes no new connection only to give |
 | `reduced_upload_slots` | 2 | How many peers get pieces from us in the reduced gear (`ss_set_upload_gear`) |
 | `tap_reopen_grace_ticks` | 2 | With `share_when_finished` off, ticks a torrent that wants pieces again keeps sharing before a finished state can stop it |

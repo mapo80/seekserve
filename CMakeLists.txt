@@ -18,6 +18,10 @@ set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(deprecated-functions OFF CACHE BOOL "" FORCE)
 if(SEEKSERVE_ENABLE_WEBTORRENT)
     set(webtorrent ON CACHE BOOL "" FORCE)
+else()
+    # libtorrent's own default is ON since 2.1, and WebRTC does not go through
+    # the SOCKS proxy (session_manager.cpp stops the build if they disagree)
+    set(webtorrent OFF CACHE BOOL "" FORCE)
 endif()
 # seekserve's patches to libtorrent (patches/libtorrent, app BUG-202), applied
 # to the submodule's sources before they are built, once: a patch already there
