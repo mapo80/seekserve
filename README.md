@@ -76,6 +76,7 @@ The SDK ships with three Flutter packages:
 - **Proxy** — a SOCKS5 proxy for every peer and tracker connection (`proxy_*` config keys, `ss_set_proxy`); a CA file for HTTPS trackers (`ca_cert_file`)
 - **libtorrent patch** — `patches/libtorrent/0001-part-file-export-a-slot-without-this-file.patch`, applied by CMake: exporting a part-file slot that holds only another file's part no longer fails with "End of file"
 - **libtorrent patch** — `patches/libtorrent/0002-a-deadline-that-asks-a-second-peer.patch`: a flag of `set_piece_deadline` for a piece whose last blocks a slow peer holds; without it nothing changes
+- **libtorrent patch** — `patches/libtorrent/0003-count-a-passed-piece-as-had.patch`: libtorrent's own fix of April 2026, a torrent is not finished with a wanted piece still to come
 - **Offline cache** — SQLite-backed, LRU eviction, quota enforcement, offline-ready detection
 - **C API** — opaque handle, JSON data exchange, callback events — ready for Flutter FFI / Dart `ffigen`
 - **REST control API** — add/remove torrents, list files, select streams, monitor status via JSON
