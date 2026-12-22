@@ -755,7 +755,11 @@ TEST_F(MultiFileTorrent, APassengerThatNeedsBytesGetsThemAskedWithoutMovingThePl
     ASSERT_EQ(http_status(passenger, last), 503) << "the end of the file came too soon";
     EXPECT_TRUE(wait_for([&] { return status_of(engine, id).value("listener_needs", 0) >= 1; }))
         << engine.get_status_json(id);
-    EXPECT_TRUE(wait_for([&] { return http_status(passenger, last) == 206; }))
+    // The four pieces already asked of the one seeder come first, eight
+    // seconds each here: 43 seconds when the end is not among them. The whole
+    // file would take over half an hour.
+    EXPECT_TRUE(wait_for([&] { return http_status(passenger, last) == 206; },
+                         std::chrono::seconds(60)))
         << engine.get_status_json(id);
 
     const auto after = status_of(engine, id);
