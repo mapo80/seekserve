@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.5.1 - 2026-12-22
+## 0.5.2 - 2026-12-22
+
+0.5.1 was never published: its fix is here.
 
 ### Fixed — A film downloading from slow peers is read in order
 
