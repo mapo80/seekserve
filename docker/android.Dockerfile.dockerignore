@@ -1,0 +1,15 @@
+# Only what the library is made from.
+*
+!CMakeLists.txt
+!vcpkg.json
+!cmake
+!extern
+!patches
+!scripts
+!seekserve-capi
+!seekserve-core
+!seekserve-serve
+!triplets
+!vcpkg-ports
+**/._*
+**/.DS_Store

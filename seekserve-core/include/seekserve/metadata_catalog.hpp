@@ -47,9 +47,13 @@ public:
     Result<void> select_file(const TorrentId& id, FileIndex fi,
                              lt::torrent_handle& handle);
     // The two files the torrent wants from now on (wanted_file_priorities);
-    // an index that is not a file of the torrent changes nothing.
+    // an index that is not a file of the torrent changes nothing. The pieces
+    // of `first` come before every other, whatever their files', in the same
+    // step: in two, a torrent with nothing else to download is finished for a
+    // moment, and libtorrent lets its peers go for a minute.
     Result<void> set_wanted_files(const TorrentId& id, FileIndex reader,
-                                  FileIndex background, lt::torrent_handle& handle);
+                                  FileIndex background, lt::torrent_handle& handle,
+                                  const std::vector<PieceIndex>& first = {});
 
     // Called with the torrent's handle right before its file priorities
     // change, whoever changes them: what holds back the requests for pieces

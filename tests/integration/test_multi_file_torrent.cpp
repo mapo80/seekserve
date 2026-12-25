@@ -354,6 +354,41 @@ TEST_F(MultiFileTorrent, ASelectedFileDownloadsAloneWithTheSubtitles) {
     EXPECT_NE(downloaded(kE03), seeded(kE03));
 }
 
+// Nothing applied max_storage_bytes: the oldest entries leave the cache when
+// a file completes. The files stay on the disk.
+TEST_F(MultiFileTorrent, TheQuotaOfTheCacheIsApplied) {
+    LoopbackSocks5 proxy;
+    ASSERT_NE(proxy.port(), 0);
+    proxy.limit_download(kTrickle);
+    auto seeder = start_seeder();
+    auto config = engine_config(proxy.port());
+    config.session.close_redundant_connections = false;
+    config.cache.max_storage_bytes = 600 * 1024;  // either episode, not both
+    SeekServeEngine engine(config);
+    CompletedFiles completed(engine);
+
+    const TorrentId id = add(engine, *seeder);
+    const FileIndex e01 = index_of(engine, id, kE01);
+    const FileIndex e03 = index_of(engine, id, kE03);
+    ASSERT_GE(e01, 0);
+    ASSERT_GE(e03, 0);
+
+    ASSERT_TRUE(engine.select_file(id, e01));
+    proxy.limit_download(0);
+    ASSERT_TRUE(wait_for([&] { return completed.has(e01) && finished(engine, id); }))
+        << engine.get_status_json(id);
+    OfflineCacheManager cache(config.cache);
+    EXPECT_TRUE(cache.is_offline_ready(id, e01));
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));  // the cache counts seconds
+    ASSERT_TRUE(engine.select_file(id, e03));
+    ASSERT_TRUE(wait_for([&] { return completed.has(e03); }, std::chrono::seconds(60)))
+        << engine.get_status_json(id);
+    EXPECT_FALSE(cache.is_offline_ready(id, e01));
+    EXPECT_TRUE(cache.is_offline_ready(id, e03));
+    EXPECT_EQ(downloaded(kE01), seeded(kE01));
+}
+
 // The status says, for each file the torrent wants, how big it is, how much
 // of it is there and whether it is whole (app WORK-29, phase P4, step P4-02).
 // `progress` counts the wanted pieces of the whole torrent: with two wanted

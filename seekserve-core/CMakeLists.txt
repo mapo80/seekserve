@@ -1,5 +1,6 @@
 add_library(seekserve-core STATIC
     src/error.cpp
+    src/logger.cpp
     src/session_manager.cpp
     src/alert_dispatcher.cpp
     src/metadata_catalog.cpp
@@ -44,7 +45,6 @@ target_link_libraries(seekserve-core
     PUBLIC
         torrent-rasterbar
         Boost::system
-        spdlog::spdlog
         unofficial::sqlite3::sqlite3
 )
 

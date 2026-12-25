@@ -1,19 +1,16 @@
 #include "seekserve_c.h"
 #include "seekserve/engine.hpp"
+#include "seekserve/logger.hpp"
 
 #include <libtorrent/error_code.hpp>
 #include <nlohmann/json.hpp>
-#include <spdlog/spdlog.h>
-#ifdef __ANDROID__
-#include <spdlog/sinks/android_sink.h>
-#endif
 
 #include <cstring>
-#include <mutex>
 #include <string>
 #include <utility>
 
 using json = nlohmann::json;
+namespace logger = seekserve::logger;
 
 // The opaque handle is just a SeekServeEngine pointer.
 struct SeekServeEngine : public seekserve::SeekServeEngine {
@@ -50,11 +47,11 @@ static ss_error_t guarded(const char* name, Call&& call) noexcept {
         return std::forward<Call>(call)();
     } catch (const lt::system_error& e) {
         if (e.code() == lt::errors::invalid_torrent_handle) return SS_ERR_NOT_FOUND;
-        spdlog::error("C API: {} failed: {}", name, e.what());
+        logger::error("C API: {} failed: {}", name, e.what());
     } catch (const std::exception& e) {
-        spdlog::error("C API: {} failed: {}", name, e.what());
+        logger::error("C API: {} failed: {}", name, e.what());
     } catch (...) {
-        spdlog::error("C API: {} failed", name);
+        logger::error("C API: {} failed", name);
     }
     return SS_ERR_IO;
 }
@@ -65,21 +62,6 @@ static char* alloc_string(const std::string& s) {
         std::memcpy(buf, s.c_str(), s.size() + 1);
     }
     return buf;
-}
-
-// The engine's warnings and errors in the system log too, under the tag
-// "seekserve" (app BUG-266): on Android its own output goes nowhere. Only
-// when the app asks, in its debug builds: a release keeps the system log
-// free of what the user does (app WORK-16). Once per process.
-static void log_to_system() {
-#ifdef __ANDROID__
-    static std::once_flag once;
-    std::call_once(once, [] {
-        auto sink = std::make_shared<spdlog::sinks::android_sink_mt>("seekserve");
-        sink->set_level(spdlog::level::warn);
-        spdlog::default_logger()->sinks().push_back(std::move(sink));
-    });
-#endif
 }
 
 static seekserve::SeekServeEngine::Config parse_config(const char* config_json) {
@@ -108,10 +90,10 @@ static seekserve::SeekServeEngine::Config parse_config(const char* config_json) 
             config.cache.db_path = j["cache_db_path"].get<std::string>();
         if (j.contains("log_level")) {
             auto level = j["log_level"].get<std::string>();
-            if (level == "debug") spdlog::set_level(spdlog::level::debug);
-            else if (level == "warn") spdlog::set_level(spdlog::level::warn);
-            else if (level == "error") spdlog::set_level(spdlog::level::err);
-            else spdlog::set_level(spdlog::level::info);
+            if (level == "debug") logger::set_level(logger::level::debug);
+            else if (level == "warn") logger::set_level(logger::level::warn);
+            else if (level == "error") logger::set_level(logger::level::error);
+            else logger::set_level(logger::level::info);
         }
         if (j.contains("extra_trackers")) {
             config.session.extra_trackers.clear();
@@ -196,9 +178,13 @@ static seekserve::SeekServeEngine::Config parse_config(const char* config_json) 
         if (j.contains("urgent_floor_bytes"))
             config.scheduler.urgent_floor_bytes = j["urgent_floor_bytes"].get<std::int64_t>();
         // The last: a wrong value costs no other key.
-        if (j.contains("log_to_system") && j["log_to_system"].get<bool>()) log_to_system();
+        if (j.contains("log_to_system") && j["log_to_system"].get<bool>()) {
+            // Only when the app asks, in its debug builds: a release keeps the
+            // system log free of what the user does (app BUG-266, WORK-16).
+            logger::warnings_to_system_log();
+        }
     } catch (const std::exception& e) {
-        spdlog::warn("C API: failed to parse config JSON: {}", e.what());
+        logger::warn("C API: failed to parse config JSON: {}", e.what());
     }
 
     return config;
@@ -211,10 +197,10 @@ SeekServeEngine* ss_engine_create(const char* config_json) {
         auto config = parse_config(config_json);
         return new (std::nothrow) SeekServeEngine(config);
     } catch (const std::exception& e) {
-        spdlog::error("C API: ss_engine_create failed: {}", e.what());
+        logger::error("C API: ss_engine_create failed: {}", e.what());
         return nullptr;
     } catch (...) {
-        spdlog::error("C API: ss_engine_create failed");
+        logger::error("C API: ss_engine_create failed");
         return nullptr;
     }
 }
@@ -604,7 +590,7 @@ ss_error_t ss_set_proxy(SeekServeEngine* engine, const char* proxy_json) {
             if (j.contains("port"))
                 proxy.port = j["port"].get<int>();
         } catch (const std::exception& e) {
-            spdlog::warn("C API: failed to parse proxy JSON: {}", e.what());
+            logger::warn("C API: failed to parse proxy JSON: {}", e.what());
             return SS_ERR_INVALID_ARG;
         }
     }

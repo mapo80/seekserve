@@ -6,7 +6,7 @@
 #include <iomanip>
 #include <algorithm>
 
-#include <spdlog/spdlog.h>
+#include "seekserve/logger.hpp"
 
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/hex.hpp>
@@ -25,6 +25,8 @@
 
 #include <boost/asio/io_context.hpp>
 #include <filesystem>
+
+namespace logger = seekserve::logger;
 
 static std::string infohash_to_hex(const lt::info_hash_t& ih) {
     if (ih.has_v2()) {
@@ -59,10 +61,10 @@ static std::string format_size(std::int64_t bytes) {
 
 // Serve a local file directly via HTTP Range Server (no torrent needed)
 static int serve_local_file(const std::string& file_path, const std::string& log_level) {
-    if (log_level == "debug") spdlog::set_level(spdlog::level::debug);
-    else if (log_level == "warn") spdlog::set_level(spdlog::level::warn);
-    else if (log_level == "error") spdlog::set_level(spdlog::level::err);
-    else spdlog::set_level(spdlog::level::info);
+    if (log_level == "debug") logger::set_level(logger::level::debug);
+    else if (log_level == "warn") logger::set_level(logger::level::warn);
+    else if (log_level == "error") logger::set_level(logger::level::error);
+    else logger::set_level(logger::level::info);
 
     if (!std::filesystem::exists(file_path)) {
         std::cerr << "File not found: " << file_path << std::endl;
@@ -168,10 +170,10 @@ int main(int argc, char* argv[]) {
     }
 
     // Configure logging
-    if (log_level == "debug") spdlog::set_level(spdlog::level::debug);
-    else if (log_level == "warn") spdlog::set_level(spdlog::level::warn);
-    else if (log_level == "error") spdlog::set_level(spdlog::level::err);
-    else spdlog::set_level(spdlog::level::info);
+    if (log_level == "debug") logger::set_level(logger::level::debug);
+    else if (log_level == "warn") logger::set_level(logger::level::warn);
+    else if (log_level == "error") logger::set_level(logger::level::error);
+    else logger::set_level(logger::level::info);
 
     std::cout << "SeekServe Demo v0.1.0\n" << std::endl;
 
@@ -205,7 +207,7 @@ int main(int argc, char* argv[]) {
     session.alert_dispatcher().on<lt::add_torrent_alert>(
         [&](const lt::add_torrent_alert& a) {
             if (a.error) {
-                spdlog::error("Failed to add torrent: {}", a.error.message());
+                logger::error("Failed to add torrent: {}", a.error.message());
                 return;
             }
             auto ti = a.handle.torrent_file();

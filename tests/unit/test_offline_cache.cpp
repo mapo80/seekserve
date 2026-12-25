@@ -212,6 +212,8 @@ TEST_F(OfflineCacheTest, EnforceQuotaEvictsLRU) {
     auto files = make_test_files();
     cache.on_torrent_added("abc123", files);
 
+    for (const auto& f : files) cache.on_file_completed("abc123", f.index);
+
     // Access file 1 to make it more recent
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
     cache.on_access("abc123", 1);
@@ -229,6 +231,20 @@ TEST_F(OfflineCacheTest, EnforceQuotaEvictsLRU) {
         if (e.file_index == 1) found_file1 = true;
     }
     EXPECT_TRUE(found_file1);
+}
+
+// Most files of a pack are never downloaded: they take no room.
+TEST_F(OfflineCacheTest, EnforceQuotaCountsOnlyWhatWasDownloaded) {
+    auto cfg = make_config();
+    cfg.max_storage_bytes = 100'000'000;
+    seekserve::OfflineCacheManager cache(cfg);
+
+    cache.on_torrent_added("abc123", make_test_files());  // ~377 MB in all
+    cache.on_file_completed("abc123", 1);                 // under the quota
+    cache.enforce_quota();
+
+    EXPECT_EQ(cache.list_cached().size(), 3u);
+    EXPECT_TRUE(cache.is_offline_ready("abc123", 1));
 }
 
 TEST_F(OfflineCacheTest, PersistenceAcrossInstances) {

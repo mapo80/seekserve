@@ -3,7 +3,7 @@
 
 #include <algorithm>
 
-#include <spdlog/spdlog.h>
+#include "seekserve/logger.hpp"
 
 #include "mp4_mkv_events.hpp"
 #include "seekserve/ebml.hpp"
@@ -97,7 +97,7 @@ Mp4MkvFile::Pieces Mp4MkvFile::cluster_pieces(std::size_t k) const {
     }
     flush_new();
     if (at != c.at + c.size) {
-        spdlog::error("Mp4MkvFile: Cluster {} laid out in {} bytes, planned {}", k, at - c.at, c.size);
+        logger::error("Mp4MkvFile: Cluster {} laid out in {} bytes, planned {}", k, at - c.at, c.size);
     }
 
     Pieces out = pieces;

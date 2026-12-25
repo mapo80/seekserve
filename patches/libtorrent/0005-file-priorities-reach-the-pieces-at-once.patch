@@ -1,0 +1,151 @@
+seekserve's patch to libtorrent, applied by the top CMakeLists.txt before
+libtorrent is built, on top of the submodule's commit and of the four before.
+
+torrent::prioritize_files() says in a comment that the pieces' priorities are
+updated immediately, and did it only when the disk job came back
+(on_file_priority). Two things went wrong:
+
+ - who set the files' priorities and then a piece's, as the engine does to have
+   the start of the next episode ahead, lost the piece's when the job ended
+   after: seldom on a computer, nearly always on a phone;
+ - with the same files as before nothing was set, so the pieces kept the
+   priorities of a start with priority that was over.
+
+They are set at once now, and the job that comes back leaves them alone. A
+prioritize_files() that takes the pieces to put first too does it in one step:
+in two, a torrent whose files are all there is finished for a moment, and lets
+its seeds go (close_redundant_connections), for min_reconnect_time.
+
+diff --git a/include/libtorrent/aux_/torrent.hpp b/include/libtorrent/aux_/torrent.hpp
+index 4b0b1b327..d2886acb3 100644
+--- a/include/libtorrent/aux_/torrent.hpp
++++ b/include/libtorrent/aux_/torrent.hpp
+@@ -701,6 +701,9 @@ namespace libtorrent::aux {
+ 
+ 		void on_file_priority(storage_error const& err, aux::vector<download_priority_t, file_index_t> prios);
+ 		void prioritize_files(aux::vector<download_priority_t, file_index_t> files);
++		void prioritize_files_with(aux::vector<download_priority_t, file_index_t> files
++			, std::vector<piece_index_t> const& first);
++		void store_file_priorities(aux::vector<download_priority_t, file_index_t> new_priority);
+ 		void file_priorities(aux::vector<download_priority_t, file_index_t>*) const;
+ 		void post_file_priorities();
+ 
+@@ -2020,6 +2023,11 @@ namespace libtorrent::aux {
+ 		// this is set to true while waiting for an async_set_file_priority
+ 		std::uint32_t m_outstanding_file_priority:1;
+ 
++		// seekserve: the pieces have the priorities of their files already:
++		// prioritize_files() sets them at once, and the disk job that comes
++		// back later must not set them again
++		bool m_pieces_have_file_priorities = false;
++
+ 		// set to true if we've sent an event=completed to any tracker. This will
+ 		// prevent us from sending it again to anyone
+ 		std::uint32_t m_complete_sent:1;
+diff --git a/include/libtorrent/torrent_handle.hpp b/include/libtorrent/torrent_handle.hpp
+index 9bb92831e..61c7eeb0c 100644
+--- a/include/libtorrent/torrent_handle.hpp
++++ b/include/libtorrent/torrent_handle.hpp
+@@ -1215,6 +1215,11 @@ namespace aux {
+ 		void file_priority(file_index_t index, download_priority_t priority) const;
+ 		download_priority_t file_priority(file_index_t index) const;
+ 		void prioritize_files(std::vector<download_priority_t> const& files) const;
++		// seekserve: and the pieces of ``first`` at the top priority, whatever
++		// their files', in one step. In two, a torrent with nothing else to
++		// download is finished for a moment, and lets its seeds go.
++		void prioritize_files(std::vector<download_priority_t> const& files
++			, std::vector<piece_index_t> const& first) const;
+ 		std::vector<download_priority_t> get_file_priorities() const;
+ 
+ 		// ``post_file_priorities()`` will trigger a file_priorities_alert to be
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index facadd30f..ad178748b 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -6347,7 +6347,7 @@ bool trigger_announce(aux::session_interface& ses,
+ 
+ 		if (m_file_priority != prios)
+ 		{
+-			update_piece_priorities(prios);
++			if (!m_pieces_have_file_priorities) update_piece_priorities(prios);
+ 			m_file_priority = std::move(prios);
+ 			set_need_save_resume(torrent_handle::if_config_changed);
+ #ifndef TORRENT_DISABLE_SHARE_MODE
+@@ -6390,17 +6390,49 @@ bool trigger_announce(aux::session_interface& ses,
+ 				download_priority_t const prio = p.second;
+ 				new_priority[index] = prio;
+ 			}
+-			prioritize_files(std::move(new_priority));
++			m_deferred_file_priorities.clear();
++			store_file_priorities(std::move(new_priority));
+ 		}
+ 	}
+ 
+ 	void torrent::prioritize_files(aux::vector<download_priority_t, file_index_t> files)
++	{
++		prioritize_files_with(std::move(files), {});
++	}
++
++	void torrent::prioritize_files_with(aux::vector<download_priority_t, file_index_t> files
++		, std::vector<piece_index_t> const& first)
+ 	{
+ 		INVARIANT_CHECK;
+ 
+ 		auto new_priority = fix_priorities(std::move(files)
+ 			, valid_metadata() ? &m_torrent_file->layout() : nullptr);
+ 
++		// seekserve: at once, as the comment in store_file_priorities() says.
++		// Set only when the disk job came back, they undid the priorities given
++		// to single pieces after this call, and with the same files as before
++		// they were not set at all.
++		if (valid_metadata() && m_storage)
++		{
++			m_pieces_have_file_priorities = true;
++			if (m_torrent_file->num_pieces() > 0)
++			{
++				auto pieces = file_to_piece_prio(m_torrent_file->layout(), new_priority);
++				for (auto const p : first)
++				{
++					if (p >= piece_index_t{0} && p < pieces.end_index() && !have_piece(p))
++						pieces[p] = top_priority;
++				}
++				prioritize_pieces(pieces);
++			}
++		}
++		store_file_priorities(std::move(new_priority));
++	}
++
++	// seekserve: the second half of prioritize_files(): the files on disk
++	void torrent::store_file_priorities(
++		aux::vector<download_priority_t, file_index_t> new_priority)
++	{
+ 		m_deferred_file_priorities.clear();
+ 
+ 		// defer if a file priority update is already outstanding, like
+@@ -6458,6 +6490,8 @@ bool trigger_announce(aux::session_interface& ses,
+ 
+ 		prio = std::clamp(prio, dont_download, top_priority);
+ 
++		m_pieces_have_file_priorities = false;
++
+ 		if (m_outstanding_file_priority)
+ 		{
+ 			m_deferred_file_priorities[index] = prio;
+diff --git a/src/torrent_handle.cpp b/src/torrent_handle.cpp
+index 22dec3876..19718c73e 100644
+--- a/src/torrent_handle.cpp
++++ b/src/torrent_handle.cpp
+@@ -960,6 +960,13 @@ namespace libtorrent {
+ 			, static_cast<aux::vector<download_priority_t, file_index_t> const&>(files));
+ 	}
+ 
++	void torrent_handle::prioritize_files(std::vector<download_priority_t> const& files
++		, std::vector<piece_index_t> const& first) const
++	{
++		async_call(&aux::torrent::prioritize_files_with
++			, static_cast<aux::vector<download_priority_t, file_index_t> const&>(files), first);
++	}
++
+ 	void torrent_handle::post_file_priorities() const
+ 	{
+ 		async_call(&aux::torrent::post_file_priorities);

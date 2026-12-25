@@ -1,6 +1,6 @@
 #include "seekserve/piece_availability.hpp"
 
-#include <spdlog/spdlog.h>
+#include "seekserve/logger.hpp"
 
 #include <algorithm>
 
@@ -15,7 +15,7 @@ PieceAvailabilityIndex::PieceAvailabilityIndex(int num_pieces, int piece_length,
     for (auto& a : completed_) {
         a.store(false, std::memory_order_relaxed);
     }
-    spdlog::debug("PieceAvailabilityIndex: created with {} pieces, piece_len={}", num_pieces, piece_length);
+    logger::debug("PieceAvailabilityIndex: created with {} pieces, piece_len={}", num_pieces, piece_length);
 }
 
 void PieceAvailabilityIndex::reset(int num_pieces, int piece_length, int last_piece_length) {

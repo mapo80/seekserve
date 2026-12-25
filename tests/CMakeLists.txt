@@ -26,9 +26,12 @@ add_executable(seekserve-unit-tests
     unit/test_peer_share.cpp
     unit/test_upload_tap.cpp
     unit/test_range_parser.cpp
+    unit/test_url_path.cpp
+    unit/test_logger.cpp
     unit/test_offline_cache.cpp
     unit/test_resume_data.cpp
     unit/test_libtorrent_part_file.cpp
+    unit/test_libtorrent_priorities.cpp
     unit/test_libtorrent_hashes.cpp
     unit/test_measured_settings.cpp
     unit/test_libtorrent_piece_picker.cpp

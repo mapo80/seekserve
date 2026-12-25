@@ -1,6 +1,11 @@
 {
   "name": "seekserve",
   "version-semver": "0.5.6",
+  "default-features": [
+    "tls",
+    "sqlite",
+    "tests"
+  ],
   "dependencies": [
     "boost-asio",
     "boost-beast",
@@ -20,13 +25,46 @@
     "boost-system",
     "boost-utility",
     "boost-variant",
-    "boost-json",
-    "nlohmann-json",
-    "openssl",
-    "spdlog",
-    "sqlite3",
-    "gtest"
+    "nlohmann-json"
   ],
+  "features": {
+    "tls": {
+      "description": "BoringSSL (vcpkg-ports): every build without WebTorrent",
+      "dependencies": [
+        "boringssl"
+      ]
+    },
+    "webtorrent": {
+      "description": "What libtorrent and libdatachannel need for WebRTC: OpenSSL in place of BoringSSL",
+      "dependencies": [
+        "boost-json",
+        "openssl"
+      ]
+    },
+    "sqlite": {
+      "description": "The whole of SQLite",
+      "dependencies": [
+        "sqlite3"
+      ]
+    },
+    "small-sqlite": {
+      "description": "SQLite with only what the cache asks (vcpkg-ports), for SEEKSERVE_SLIM",
+      "dependencies": [
+        "seekserve-sqlite"
+      ]
+    },
+    "tests": {
+      "description": "GoogleTest",
+      "dependencies": [
+        "gtest"
+      ]
+    }
+  },
   "overrides": [],
-  "builtin-baseline": "aa2d37682e3318d93aef87efa7b0e88e81cd3d59"
+  "builtin-baseline": "aa2d37682e3318d93aef87efa7b0e88e81cd3d59",
+  "vcpkg-configuration": {
+    "overlay-ports": [
+      "./vcpkg-ports"
+    ]
+  }
 }

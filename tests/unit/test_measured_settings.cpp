@@ -53,12 +53,18 @@ TEST_F(MeasuredSettings, TheFilesAreNotWrittenThroughMappedMemory) {
 }
 
 TEST(MeasuredDiskIo, TheFilesAreReadAndWrittenAsBeforeLibtorrent21) {
+#ifndef __cpp_rtti
+    // std::function tells what it holds only with RTTI, which SEEKSERVE_SLIM
+    // builds without.
+    GTEST_SKIP() << "built without RTTI";
+#else
     using Constructor = std::unique_ptr<lt::disk_interface> (*)(
         lt::io_context&, const lt::settings_interface&, lt::counters&);
     const auto params = measured_session({});
     const auto* chosen = params.disk_io_constructor.target<Constructor>();
     ASSERT_NE(chosen, nullptr);
     EXPECT_EQ(*chosen, &lt::mmap_disk_io_constructor);
+#endif
 }
 
 // Through Tor many trackers take more than the 10 seconds of libtorrent 2.1.

@@ -36,35 +36,14 @@ build_android() {
     echo "========================================"
     bash "$SCRIPT_DIR/build-android.sh"
 
-    # Find NDK strip tool (cross-platform: Linux CI and macOS)
-    local NDK_DIR
-    if [ -n "${ANDROID_NDK_HOME:-}" ] && [ -d "$ANDROID_NDK_HOME" ]; then
-        NDK_DIR="$ANDROID_NDK_HOME"
-    elif [ -n "${ANDROID_HOME:-}" ]; then
-        NDK_DIR="$(ls -d "$ANDROID_HOME/ndk/"* 2>/dev/null | sort -V | tail -1)"
-    else
-        NDK_DIR="$(ls -d "$HOME/Library/Android/sdk/ndk/"* 2>/dev/null | sort -V | tail -1)"
-    fi
-    local PREBUILT_DIR=""
-    if [ -d "${NDK_DIR:-}/toolchains/llvm/prebuilt/linux-x86_64" ]; then
-        PREBUILT_DIR="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64"
-    elif [ -d "${NDK_DIR:-}/toolchains/llvm/prebuilt/darwin-x86_64" ]; then
-        PREBUILT_DIR="$NDK_DIR/toolchains/llvm/prebuilt/darwin-x86_64"
-    fi
-    local STRIP_TOOL="${PREBUILT_DIR:+$PREBUILT_DIR/bin/llvm-strip}"
-
     # Copy .so files to plugin jniLibs
     local -a ABIS
-    IFS=' ' read -r -a ABIS <<< "${SEEKSERVE_ANDROID_ABIS:-arm64-v8a armeabi-v7a}"
+    IFS=' ' read -r -a ABIS <<< "${SEEKSERVE_ANDROID_ABIS:-arm64-v8a}"
     for ABI in "${ABIS[@]}"; do
-        local SRC="$PROJECT_DIR/build/android-$ABI/seekserve-capi/libseekserve.so"
+        local SRC="$PROJECT_DIR/build/android-$ABI/stripped/libseekserve.so"
         local DEST="$PLUGIN_DIR/android/src/main/jniLibs/$ABI"
         mkdir -p "$DEST"
         cp "$SRC" "$DEST/libseekserve.so"
-        # Strip debug symbols for smaller APK
-        if [ -x "$STRIP_TOOL" ]; then
-            "$STRIP_TOOL" "$DEST/libseekserve.so"
-        fi
         echo "Copied $ABI: $(du -h "$DEST/libseekserve.so" | cut -f1) (stripped)"
     done
 }
@@ -94,7 +73,7 @@ fi
 if [ "$TARGET" = "android" ] || [ "$TARGET" = "all" ]; then
     echo ""
     echo "Android jniLibs:"
-    IFS=' ' read -r -a SUMMARY_ABIS <<< "${SEEKSERVE_ANDROID_ABIS:-arm64-v8a armeabi-v7a}"
+    IFS=' ' read -r -a SUMMARY_ABIS <<< "${SEEKSERVE_ANDROID_ABIS:-arm64-v8a}"
     for ABI in "${SUMMARY_ABIS[@]}"; do
         SO="$PLUGIN_DIR/android/src/main/jniLibs/$ABI/libseekserve.so"
         if [ -f "$SO" ]; then

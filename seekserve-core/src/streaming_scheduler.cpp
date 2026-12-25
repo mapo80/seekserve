@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <spdlog/spdlog.h>
+#include "seekserve/logger.hpp"
 
 namespace seekserve {
 
@@ -39,7 +39,7 @@ bool StreamingScheduler::on_range_request(const ByteRange& range, lt::torrent_ha
     const bool new_place = jumped || !requested_;
     requested_ = true;
     if (jumped) {
-        spdlog::debug("StreamingScheduler: seek detected, {} → {} (distance={})",
+        logger::debug("StreamingScheduler: seek detected, {} → {} (distance={})",
                       playhead_piece_, new_playhead, distance);
 
         // Clear existing deadlines and activate seek boost
@@ -89,7 +89,7 @@ void StreamingScheduler::tick(lt::torrent_handle& handle, const lt::torrent_stat
         auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - seek_boost_start_).count();
         if (elapsed >= config_.seek_boost_duration_ms) {
-            spdlog::debug("StreamingScheduler: seek boost expired");
+            logger::debug("StreamingScheduler: seek boost expired");
             seek_boosting_ = false;
         }
     }
@@ -313,7 +313,7 @@ void StreamingScheduler::evaluate_mode_switch(const lt::torrent_status& status) 
     }
 
     if (mode_ != prev_mode) {
-        spdlog::info("StreamingScheduler: mode {} → {}",
+        logger::info("StreamingScheduler: mode {} → {}",
                      static_cast<int>(prev_mode), static_cast<int>(mode_));
         stall_count_ = 0;
     }

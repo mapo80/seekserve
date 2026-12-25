@@ -1,6 +1,7 @@
 #include "seekserve/http_range_server.hpp"
 #include "seekserve/auth_utils.hpp"
 #include "seekserve/range_parser.hpp"
+#include "seekserve/url_path.hpp"
 
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
@@ -8,13 +9,12 @@
 #include <boost/asio/strand.hpp>
 #include <boost/asio/write.hpp>
 
-#include <spdlog/spdlog.h>
+#include "seekserve/logger.hpp"
 
 #include <cerrno>
 #include <chrono>
 #include <functional>
 #include <optional>
-#include <regex>
 #include <thread>
 #include <poll.h>
 #include <sys/socket.h>
@@ -186,17 +186,14 @@ static std::optional<ParsedTarget> parse_target(const std::string& target) {
     }
 
     // Match /stream/{torrentId}/{fileIndex}
-    static const std::regex re(R"(/stream/([a-fA-F0-9]+)/(\d+))");
-    std::smatch m;
-    if (!std::regex_match(path, m, re)) return std::nullopt;
+    const auto parts = split_id(path, "/stream/");
+    if (!parts || parts->rest.empty()) return std::nullopt;
+    const auto file_index = whole_number(parts->rest.substr(1));
+    if (!file_index) return std::nullopt;
 
     ParsedTarget pt;
-    pt.torrent_id = m[1].str();
-    try {
-        pt.file_index = std::stoi(m[2].str());
-    } catch (...) {
-        return std::nullopt;
-    }
+    pt.torrent_id = parts->id;
+    pt.file_index = *file_index;
 
     // Parse token from query
     auto tpos = query.find("token=");
@@ -291,7 +288,7 @@ Result<std::uint16_t> HttpRangeServer::start(std::uint16_t port) {
     boost::system::error_code ec;
     auto addr = net::ip::make_address(config_.bind_address, ec);
     if (ec) {
-        spdlog::error("HttpRangeServer: invalid bind address '{}': {}", config_.bind_address, ec.message());
+        logger::error("HttpRangeServer: invalid bind address '{}': {}", config_.bind_address, ec.message());
         return make_error_code(errc::invalid_argument);
     }
 
@@ -300,20 +297,20 @@ Result<std::uint16_t> HttpRangeServer::start(std::uint16_t port) {
 
     acceptor_->open(endpoint.protocol(), ec);
     if (ec) {
-        spdlog::error("HttpRangeServer: open failed: {}", ec.message());
+        logger::error("HttpRangeServer: open failed: {}", ec.message());
         return make_error_code(errc::io_error);
     }
 
     acceptor_->set_option(net::socket_base::reuse_address(true), ec);
     acceptor_->bind(endpoint, ec);
     if (ec) {
-        spdlog::error("HttpRangeServer: bind failed: {}", ec.message());
+        logger::error("HttpRangeServer: bind failed: {}", ec.message());
         return make_error_code(errc::io_error);
     }
 
     acceptor_->listen(net::socket_base::max_listen_connections, ec);
     if (ec) {
-        spdlog::error("HttpRangeServer: listen failed: {}", ec.message());
+        logger::error("HttpRangeServer: listen failed: {}", ec.message());
         return make_error_code(errc::io_error);
     }
 
@@ -321,7 +318,7 @@ Result<std::uint16_t> HttpRangeServer::start(std::uint16_t port) {
     port_.store(actual_port);
     running_.store(true);
 
-    spdlog::info("HttpRangeServer: listening on {}:{}", config_.bind_address, actual_port);
+    logger::info("HttpRangeServer: listening on {}:{}", config_.bind_address, actual_port);
 
     do_accept();
     return actual_port;
@@ -360,7 +357,7 @@ void HttpRangeServer::stop() {
         range_callback_ = nullptr;
         listener_need_callback_ = nullptr;
     }
-    spdlog::info("HttpRangeServer: stopped");
+    logger::info("HttpRangeServer: stopped");
 }
 
 std::uint16_t HttpRangeServer::port() const {
@@ -471,7 +468,7 @@ bool HttpRangeServer::close_oldest_reader_left_behind() {
     connections_->readers.erase(it);
     ::shutdown(oldest->first, SHUT_RDWR);
     // A warning: a reader closed by the server, which the system log shows (app BUG-266).
-    spdlog::warn("HttpRangeServer: closed a reader left behind to let a new connection in");
+    logger::warn("HttpRangeServer: closed a reader left behind to let a new connection in");
     return true;
 }
 
@@ -483,10 +480,12 @@ void HttpRangeServer::do_accept() {
         [this, self](boost::system::error_code ec, tcp::socket socket) {
             if (ec) {
                 if (ec != net::error::operation_aborted) {
-                    spdlog::warn("HttpRangeServer: accept error: {}", ec.message());
+                    logger::warn("HttpRangeServer: accept error: {}", ec.message());
                 }
                 return;
             }
+            // Taken while the server was stopping: nobody answers it.
+            if (!running_.load()) return;
 
             // A server for one device serves nobody else, and a stranger
             // takes no slot.
@@ -498,7 +497,7 @@ void HttpRangeServer::do_accept() {
                 if (peer_ec || allowed_ec || peer.address() != allowed) {
                     // A warning: a connection closed with no answer, which the
                     // system log shows (app BUG-266, DEC-766).
-                    spdlog::warn("HttpRangeServer: closing a connection from another address");
+                    logger::warn("HttpRangeServer: closing a connection from another address");
                     boost::system::error_code close_ec;
                     socket.close(close_ec);
                     do_accept();
@@ -511,7 +510,7 @@ void HttpRangeServer::do_accept() {
             // the player waits for (app BUG-88).
             if (connections_->active.load() >= config_.max_concurrent_streams &&
                 !close_oldest_reader_left_behind()) {
-                spdlog::warn("HttpRangeServer: connection limit reached ({}/{}), rejecting",
+                logger::warn("HttpRangeServer: connection limit reached ({}/{}), rejecting",
                              connections_->active.load(), config_.max_concurrent_streams);
                 boost::system::error_code close_ec;
                 socket.close(close_ec);
@@ -553,7 +552,7 @@ void HttpRangeServer::do_accept() {
                         connections->fds.erase(fd);
                     }
                     connections->active.fetch_sub(1);
-                    spdlog::error("HttpRangeServer: cannot start a connection thread: {}", e.what());
+                    logger::error("HttpRangeServer: cannot start a connection thread: {}", e.what());
                 }
             }
 
@@ -562,14 +561,14 @@ void HttpRangeServer::do_accept() {
 }
 
 void HttpRangeServer::handle_connection(tcp::socket& socket) {
-    spdlog::debug("HttpRangeServer: new connection (active: {})", active_connections());
+    logger::debug("HttpRangeServer: new connection (active: {})", active_connections());
     beast::flat_buffer buffer;
     http::request<http::string_body> req;
 
     boost::system::error_code ec;
     socket.non_blocking(true, ec);
     if (ec) {
-        spdlog::warn("HttpRangeServer: cannot make a connection non-blocking: {}", ec.message());
+        logger::warn("HttpRangeServer: cannot make a connection non-blocking: {}", ec.message());
         return;
     }
 
@@ -599,12 +598,12 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
         [&](Clock::duration stalled) {
             if (!running_.load()) return false;
             if (left_behind_too_long()) {
-                spdlog::info("HttpRangeServer: closing a reader left behind");
+                logger::info("HttpRangeServer: closing a reader left behind");
                 return false;
             }
             if (left_behind_since) return true;
             if (config_.connection_timeout.count() > 0 && stalled >= config_.connection_timeout) {
-                spdlog::info("HttpRangeServer: closing a client that stopped reading");
+                logger::info("HttpRangeServer: closing a client that stopped reading");
                 return false;
             }
             return true;
@@ -616,14 +615,14 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
         // client finds its connection shut with no answer, so it is a warning
         // with the reason, which the system log shows (app BUG-266, DEC-766).
         if (buffer.size() == 0) {
-            spdlog::warn("HttpRangeServer: closed before a request: {} (running {}, active {})",
+            logger::warn("HttpRangeServer: closed before a request: {} (running {}, active {})",
                          ec.message(), running_.load(), active_connections());
         } else {
-            spdlog::debug("HttpRangeServer: read error: {}", ec.message());
+            logger::debug("HttpRangeServer: read error: {}", ec.message());
         }
         return;
     }
-    spdlog::debug("HttpRangeServer: {} {} range={}",
+    logger::debug("HttpRangeServer: {} {} range={}",
                   req.method_string(), sanitize_url(req.target()),
                   req.count(http::field::range) ? std::string(req[http::field::range]) : "(none)");
 
@@ -685,7 +684,7 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
         boost::system::error_code write_ec;
         http::write_header(stream, sr, write_ec);
         if (write_ec) {
-            spdlog::debug("HttpRangeServer: header write error: {}", write_ec.message());
+            logger::debug("HttpRangeServer: header write error: {}", write_ec.message());
             return;
         }
 
@@ -730,7 +729,7 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
                 auto now = std::chrono::steady_clock::now();
                 if (!waiting_since) {
                     waiting_since = now - kWaitSlice;
-                    spdlog::debug("HttpRangeServer: waiting for pieces at offset {}", offset);
+                    logger::debug("HttpRangeServer: waiting for pieces at offset {}", offset);
                 }
                 // The scheduler may have been moved by another request since
                 // (a HEAD, a finished reader): the waiting owner re-anchors it.
@@ -740,29 +739,29 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
                 }
                 if (!running_.load()) return;
                 if (peer_closed(socket)) {
-                    spdlog::debug("HttpRangeServer: client left while waiting at offset {}",
+                    logger::debug("HttpRangeServer: client left while waiting at offset {}",
                                   offset);
                     return;
                 }
                 if (left_behind_too_long()) {
-                    spdlog::info("HttpRangeServer: closing a reader left behind that waits at offset {}",
+                    logger::info("HttpRangeServer: closing a reader left behind that waits at offset {}",
                                  offset);
                     return;
                 }
                 if (config_.stall_timeout.count() > 0 &&
                     now - *waiting_since >= config_.stall_timeout) {
-                    spdlog::warn("HttpRangeServer: no data at offset {} for {} s, giving up",
+                    logger::warn("HttpRangeServer: no data at offset {} for {} s, giving up",
                                  offset, config_.stall_timeout.count());
                     return;
                 }
             }
             if (!read_result.ok()) {
-                spdlog::error("HttpRangeServer: read error at offset {}: {}",
+                logger::error("HttpRangeServer: read error at offset {}: {}",
                               offset, read_result.error().message());
                 return;
             }
             if (waiting_since) {
-                spdlog::info("HttpRangeServer: data at offset {} after waiting {} ms", offset,
+                logger::info("HttpRangeServer: data at offset {} after waiting {} ms", offset,
                              std::chrono::duration_cast<std::chrono::milliseconds>(
                                  std::chrono::steady_clock::now() - *waiting_since).count());
             }
@@ -771,7 +770,7 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
 
             net::write(stream, net::buffer(data.data(), data.size()), write_ec);
             if (write_ec) {
-                spdlog::debug("HttpRangeServer: body write error: {}", write_ec.message());
+                logger::debug("HttpRangeServer: body write error: {}", write_ec.message());
                 return;
             }
 
@@ -779,7 +778,7 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
             offset += bytes_read;
             if (bytes_read < chunk_len) break;
         }
-        spdlog::debug("HttpRangeServer: streamed {} bytes", length - remaining);
+        logger::debug("HttpRangeServer: streamed {} bytes", length - remaining);
     };
 
     // Only GET and HEAD supported
@@ -842,7 +841,7 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
             return;
         }
         if (prepared.error() != make_error_code(errc::timeout_waiting_for_piece)) {
-            spdlog::error("HttpRangeServer: cannot prepare the stream: {}", prepared.error().message());
+            logger::error("HttpRangeServer: cannot prepare the stream: {}", prepared.error().message());
             send_error(http::status::internal_server_error, "Stream not ready");
             return;
         }
@@ -855,7 +854,7 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
         }
         if (!running_.load() || peer_closed(socket)) return;
         if (config_.stall_timeout.count() > 0 && now - *preparing_since >= config_.stall_timeout) {
-            spdlog::warn("HttpRangeServer: the stream was not ready for {} s, giving up",
+            logger::warn("HttpRangeServer: the stream was not ready for {} s, giving up",
                          config_.stall_timeout.count());
             return;
         }

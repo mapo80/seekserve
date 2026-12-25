@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <vector>
 #include <mutex>
 #include <condition_variable>
@@ -36,7 +37,8 @@ public:
                PieceAvailabilityIndex& avail,
                std::chrono::milliseconds read_timeout = std::chrono::seconds(30),
                std::shared_ptr<PieceReader> pieces = nullptr,
-               std::int64_t piece_cache_bytes = 0);
+               std::int64_t piece_cache_bytes = 0,
+               std::function<bool()> file_in_place = nullptr);
 
     // Waits up to the read timeout given at construction for the pieces
     // covering [offset, offset+len), then reads them from disk.
@@ -75,6 +77,10 @@ private:
     // not have goes back to waiting (errc::timeout_waiting_for_piece).
     Result<PieceBuffer> piece_bytes(PieceIndex piece, std::chrono::milliseconds wait);
 
+    // Waits, at most `wait`, until what the file had at the start is in it
+    // (`file_in_place`); false when it is not yet.
+    bool wait_for_file(std::chrono::milliseconds wait);
+
     lt::torrent_handle handle_;
     FileIndex file_idx_;
     std::string file_path_;
@@ -94,6 +100,8 @@ private:
     // the file long ago, they are read from it.
     PieceIndex first_piece_ = 0;
     std::vector<bool> on_disk_at_start_;
+    std::function<bool()> file_in_place_;
+    std::atomic<bool> in_place_{false};
     PieceCache cache_;
     std::atomic<std::int64_t> piece_reads_{0};
     std::atomic<std::int64_t> cache_hits_{0};

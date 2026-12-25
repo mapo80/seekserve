@@ -86,6 +86,11 @@ protected:
 
     void TearDown() override {
         server_->stop();
+        // Connection threads own sockets of ioc_.
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (server_->active_connections() > 0 && std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
         ioc_.stop();
         if (io_thread_.joinable()) io_thread_.join();
         std::filesystem::remove_all(tmp_dir_);

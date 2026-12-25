@@ -1,6 +1,6 @@
 #include "seekserve/upload_tap_watch.hpp"
 
-#include <spdlog/spdlog.h>
+#include "seekserve/logger.hpp"
 
 #include "seekserve/session_manager.hpp"
 #include "seekserve/upload_tap.hpp"
@@ -29,13 +29,13 @@ void UploadTapWatch::tick(TorrentSessionManager& sessions) {
                     handle.set_upload_limit(rate);
                     tap.rate = rate;
                     tap.grace = 0;
-                    spdlog::info("UploadTapWatch: tap of {} {}", id,
+                    logger::info("UploadTapWatch: tap of {} {}", id,
                                  rate == kClosedTapRate ? "closed" : "open");
                 }
             }
             now[id] = tap;
         } catch (const std::exception& e) {
-            spdlog::debug("UploadTapWatch: no state for {}: {}", id, e.what());
+            logger::debug("UploadTapWatch: no state for {}: {}", id, e.what());
         }
     }
     std::lock_guard lock(mu_);
@@ -49,11 +49,11 @@ void UploadTapWatch::open(const TorrentId& id, const lt::torrent_handle& handle)
     try {
         handle.set_upload_limit(kOpenTapRate);
     } catch (const std::exception& e) {
-        spdlog::debug("UploadTapWatch: no tap to open for {}: {}", id, e.what());
+        logger::debug("UploadTapWatch: no tap to open for {}: {}", id, e.what());
         return;
     }
     it->second = Tap{kOpenTapRate, grace_ticks_};
-    spdlog::info("UploadTapWatch: tap of {} open, pieces wanted again", id);
+    logger::info("UploadTapWatch: tap of {} open, pieces wanted again", id);
 }
 
 bool UploadTapWatch::closed(const TorrentId& id) const {

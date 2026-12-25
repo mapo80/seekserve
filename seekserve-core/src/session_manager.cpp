@@ -9,9 +9,8 @@
 #include <libtorrent/hex.hpp>
 #include <libtorrent/aux_/session_impl.hpp>
 
-#include <spdlog/spdlog.h>
+#include "seekserve/logger.hpp"
 
-#include <fstream>
 
 // WebRTC talks to its peers over UDP, outside the SOCKS proxy: with WebTorrent
 // not asked for, a libtorrent built with it must not reach an app.
@@ -35,11 +34,11 @@ TorrentSessionManager::TorrentSessionManager(const SessionConfig& config)
         load_tracker_cas(config_.ca_cert_file);
     }
     dispatcher_.start(*session_);
-    spdlog::info("TorrentSessionManager: session created (save_path={})", config_.save_path);
+    logger::info("TorrentSessionManager: session created (save_path={})", config_.save_path);
 }
 
 TorrentSessionManager::~TorrentSessionManager() {
-    spdlog::info("TorrentSessionManager: shutting down");
+    logger::info("TorrentSessionManager: shutting down");
     dispatcher_.stop();
     session_->abort();
 }
@@ -124,7 +123,7 @@ lt::settings_pack TorrentSessionManager::make_settings(const SessionConfig& conf
 #if TORRENT_USE_RTC
     if (config.enable_webtorrent) {
         sp.set_str(lt::settings_pack::webtorrent_stun_server, "stun.l.google.com:19302");
-        spdlog::info("WebTorrent enabled (STUN: stun.l.google.com:19302)");
+        logger::info("WebTorrent enabled (STUN: stun.l.google.com:19302)");
     }
 #endif
 
@@ -149,13 +148,13 @@ void TorrentSessionManager::apply_proxy_settings(lt::settings_pack& sp, const Pr
         // uTP on its UDP socket. Peer connections go over TCP only.
         sp.set_bool(lt::settings_pack::enable_outgoing_utp, false);
         sp.set_bool(lt::settings_pack::enable_incoming_utp, false);
-        spdlog::info("SOCKS5 proxy enabled: {}:{}", proxy.hostname, proxy.port);
+        logger::info("SOCKS5 proxy enabled: {}:{}", proxy.hostname, proxy.port);
     } else {
         sp.set_int(lt::settings_pack::proxy_type, lt::settings_pack::none);
         sp.set_bool(lt::settings_pack::enable_dht, true);
         sp.set_bool(lt::settings_pack::enable_outgoing_utp, true);
         sp.set_bool(lt::settings_pack::enable_incoming_utp, true);
-        spdlog::info("Proxy disabled, DHT re-enabled");
+        logger::info("Proxy disabled, DHT re-enabled");
     }
 }
 
@@ -172,12 +171,12 @@ void TorrentSessionManager::load_tracker_cas(const std::string& ca_file) {
     lt::aux::session_interface* ses = impl.get();
     auto* ctx = ses ? ses->ssl_ctx() : nullptr;
     if (ctx && SSL_CTX_load_verify_locations(ctx->native_handle(), ca_file.c_str(), nullptr) == 1) {
-        spdlog::info("TorrentSessionManager: tracker CAs loaded from {}", ca_file);
+        logger::info("TorrentSessionManager: tracker CAs loaded from {}", ca_file);
         return;
     }
-    spdlog::warn("TorrentSessionManager: tracker CAs not loaded from {}", ca_file);
+    logger::warn("TorrentSessionManager: tracker CAs not loaded from {}", ca_file);
 #else
-    spdlog::warn("TorrentSessionManager: built without OpenSSL, ca_cert_file ignored");
+    logger::warn("TorrentSessionManager: built without OpenSSL, ca_cert_file ignored");
 #endif
 }
 
@@ -202,13 +201,13 @@ std::optional<lt::add_torrent_params> torrent_of(const std::string& path,
     lt::error_code ec;
     auto params = lt::load_torrent_file(path, ec, lt::load_torrent_limits{});
     if (ec || !params.ti) {
-        spdlog::warn("TorrentSessionManager: a magnet's .torrent not read: {}", ec.message());
+        logger::warn("TorrentSessionManager: a magnet's .torrent not read: {}", ec.message());
         return std::nullopt;
     }
     const auto has = params.ti->info_hashes();
     const bool same = wanted.has_v1() ? has.v1 == wanted.v1 : has.v2 == wanted.v2;
     if (!same) {
-        spdlog::warn("TorrentSessionManager: the .torrent is of another magnet, not used");
+        logger::warn("TorrentSessionManager: the .torrent is of another magnet, not used");
         return std::nullopt;
     }
     return params;
@@ -235,7 +234,7 @@ Result<TorrentId> TorrentSessionManager::add_torrent(const AddTorrentParams& par
         lt::error_code ec;
         lt::parse_magnet_uri(params.uri, atp, ec);
         if (ec) {
-            spdlog::error("Failed to parse magnet URI: {}", ec.message());
+            logger::error("Failed to parse magnet URI: {}", ec.message());
             return make_error_code(errc::invalid_argument);
         }
         if (!params.torrent_file.empty()) {
@@ -245,7 +244,7 @@ Result<TorrentId> TorrentSessionManager::add_torrent(const AddTorrentParams& par
         lt::error_code ec;
         atp = lt::load_torrent_file(params.uri, ec, lt::load_torrent_limits{});
         if (ec) {
-            spdlog::error("Failed to load .torrent file '{}': {}", params.uri, ec.message());
+            logger::error("Failed to load .torrent file '{}': {}", params.uri, ec.message());
             return make_error_code(errc::invalid_argument);
         }
     }
@@ -291,7 +290,7 @@ Result<TorrentId> TorrentSessionManager::add_torrent(const AddTorrentParams& par
         handles_[id] = h;
     }
 
-    spdlog::info("TorrentSessionManager: added torrent {}", id);
+    logger::info("TorrentSessionManager: added torrent {}", id);
     return id;
 }
 
@@ -318,7 +317,7 @@ Result<TorrentId> TorrentSessionManager::restore_torrent(const TorrentId& id,
     lt::error_code ec;
     lt::torrent_handle h = session_->add_torrent(std::move(atp), ec);
     if (ec || !h.is_valid()) {
-        spdlog::error("Failed to restore torrent {}: {}", id, ec.message());
+        logger::error("Failed to restore torrent {}: {}", id, ec.message());
         return make_error_code(errc::invalid_argument);
     }
 
@@ -327,7 +326,7 @@ Result<TorrentId> TorrentSessionManager::restore_torrent(const TorrentId& id,
         handles_[id] = h;
     }
 
-    spdlog::info("TorrentSessionManager: restored torrent {} from its resume data", id);
+    logger::info("TorrentSessionManager: restored torrent {} from its resume data", id);
     return id;
 }
 
@@ -345,7 +344,7 @@ Result<void> TorrentSessionManager::remove_torrent(const TorrentId& id, bool del
 
     session_->remove_torrent(it->second, flags);
     handles_.erase(it);
-    spdlog::info("TorrentSessionManager: removed torrent {}", id);
+    logger::info("TorrentSessionManager: removed torrent {}", id);
     return Result<void>{};
 }
 

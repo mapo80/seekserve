@@ -1,0 +1,5 @@
+/* What libseekserve.so shows: the C API, nothing of what is inside. */
+{
+    global: ss_*;
+    local: *;
+};

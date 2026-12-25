@@ -3,7 +3,7 @@
 **Edge-first torrent streaming SDK with HTTP Range support, intelligent piece scheduling, offline caching, resume data, optional WebTorrent, and a full Flutter toolkit.**
 
 > **Version 0.5.6** (2026-12-22, see [CHANGELOG.md](CHANGELOG.md): libtorrent brought up to date; from slow peers a passenger reads a film in order and a jump waits less, a torrent is finished only when it is, and the trackers are asked again when told to); work happens on `dev`, handoff notes in [RESUME.md](RESUME.md).
-> Its consumer is the Android app Obsidian Eclipse: the engine runs in the app's foreground service through `libseekserve.so` and JNI, `flutter_seekserve` supplies the Dart types and `flutter_seekserve_ui` the player. The app pins a commit of this repository by SHA. In the mobile builds WebTorrent is off by default (WebRTC ignores the SOCKS proxy that carries every peer connection through Tor), and libtorrent is built with the patches in `patches/libtorrent/`.
+> Its consumer is the Android app Obsidian Eclipse: the engine runs in the app's foreground service through `libseekserve.so` and JNI, `flutter_seekserve` supplies the Dart types and `flutter_seekserve_ui` the player. The app pins a commit of this repository by SHA. In the mobile builds WebTorrent is off by default (WebRTC ignores the SOCKS proxy that carries every peer connection through Tor), and libtorrent is built with the patches in `patches/libtorrent/`. The Android library holds only what the engine uses: 3.36 MB on arm64, down from 15.9 (see [The Slim Android Library](#the-slim-android-library)).
 
 SeekServe is a C++17 library that downloads torrent content and serves it locally via an HTTP Range-compliant server on loopback. Video players like VLC can connect to it and play, seek, and scrub through torrent video as if it were a regular HTTP stream. An intelligent piece scheduler ensures the right pieces are downloaded first for instant playback and fast seek.
 
@@ -58,6 +58,7 @@ The SDK ships with three Flutter packages:
 - [Configuration](#configuration)
 - [Testing](#testing)
 - [Cross-Compilation](#cross-compilation)
+- [The Slim Android Library](#the-slim-android-library)
 - [WebTorrent](#webtorrent)
 - [Documentation Index](#documentation-index)
 - [Dependencies](#dependencies)
@@ -77,6 +78,9 @@ The SDK ships with three Flutter packages:
 - **libtorrent patch** — `patches/libtorrent/0001-part-file-export-a-slot-without-this-file.patch`, applied by CMake: exporting a part-file slot that holds only another file's part no longer fails with "file too short"
 - **libtorrent patch** — `patches/libtorrent/0002-a-deadline-that-asks-a-second-peer.patch`: a flag of `set_piece_deadline` for a piece whose last blocks a slow peer holds; without it nothing changes
 - **libtorrent patch** — `patches/libtorrent/0003-ask-busy-peers-for-urgent-blocks.patch`: a peer with 3 seconds of requests out is still asked for the blocks a reader waits for, as before libtorrent 2.1.2
+- **libtorrent patch** — `patches/libtorrent/0004-leave-out-what-seekserve-does-not-use.patch`: switches for the parts the engine never uses, all on unless `SEEKSERVE_SLIM` turns them off
+- **libtorrent patch** — `patches/libtorrent/0005-file-priorities-reach-the-pieces-at-once.patch`: the priorities of the files reach their pieces at once and not when the disk has answered, which undid the pieces asked in between (the next episode's start and end)
+- **Slim Android library** — 3.36 MB on arm64, built by one command from any machine, with every version fixed
 - **Offline cache** — SQLite-backed, LRU eviction, quota enforcement, offline-ready detection
 - **C API** — opaque handle, JSON data exchange, callback events — ready for Flutter FFI / Dart `ffigen`
 - **REST control API** — add/remove torrents, list files, select streams, monitor status via JSON
@@ -87,7 +91,7 @@ The SDK ships with three Flutter packages:
 
 ### Flutter Plugin
 - **FFI bindings** — auto-generated via `ffigen` from `seekserve_c.h`
-- **Native builds** — pre-built XCFramework (iOS) and `.so` (Android arm64-v8a, armeabi-v7a, x86_64)
+- **Native builds** — pre-built XCFramework (iOS) and `.so` (Android arm64-v8a)
 - **Dart API** — `SeekServeClient` with async methods, `Stream<SeekServeEvent>` for real-time events
 - **Event system** — `NativeCallable.listener` bridges C callbacks to Dart isolate
 - **Example app** — torrent input, file selection, `media_kit` video player, live status display
@@ -567,7 +571,7 @@ The status bar updates every second showing progress, download rate, peer count,
     /          \
    v            v
  Boost       libdatachannel (WebTorrent)
- OpenSSL     /       |       \
+ BoringSSL   /       |       \
            libjuice usrsctp  plog
 ```
 
@@ -717,10 +721,22 @@ When a player sends an HTTP Range request, the following pipeline executes:
 seekserve/
 |
 |-- CMakeLists.txt              Root build: project options, subdirs, libtorrent
-|-- CMakePresets.json           Build presets: debug, release, asan, tsan
-|-- vcpkg.json                  Dependency manifest (Boost, spdlog, sqlite3, OpenSSL, etc.)
+|-- CMakePresets.json           Build presets: debug, slim, release, asan, tsan
+|-- vcpkg.json                  Dependency manifest; CMakeLists.txt picks its features
 |-- setup.sh                    One-command bootstrap: vcpkg + submodules + build
 |-- .gitmodules                 libtorrent submodule (a commit of RC_2_1)
+|
+|-- cmake/
+|   +-- slim.cmake              SEEKSERVE_SLIM: what the Android library leaves out, and why
+|
+|-- patches/libtorrent/         Applied to the submodule by CMake
+|
+|-- vcpkg-ports/                Dependencies vcpkg does not have as we want them
+|   |-- boringssl/              TLS, built for size: every build without WebTorrent
+|   +-- seekserve-sqlite/       SQLite with only what the cache asks: the slim library
+|
+|-- docker/
+|   +-- android.Dockerfile      The Android library from a bare machine
 |
 |-- extern/
 |   +-- libtorrent/             Git submodule (arvidn/libtorrent, a commit of RC_2_1)
@@ -865,12 +881,15 @@ seekserve/
 |
 |-- scripts/
 |   |-- build-ios.sh                 iOS arm64 (device + simulator) -> XCFramework
-|   |-- build-android.sh            Android 3 ABIs via NDK -> .so files
+|   |-- build-android.sh            Android ABIs via NDK -> .so files
+|   |-- android-toolchain.sh        Finds or downloads the fixed NDK and vcpkg
+|   |-- check-android-lib.sh        What a slim .so must be: exports, pages, size
 |   |-- build-flutter-natives.sh    Orchestrator: build + copy to plugin
 |   +-- dev-ios-sim.sh              Incremental build + run on iOS Simulator
 |
 |-- triplets/
-|   +-- arm-neon-android.cmake       Custom vcpkg triplet (NDK 29 NEON=ON)
+|   |-- arm-neon-android.cmake       Custom vcpkg triplet (NEON=ON)
+|   +-- slim/                        The Android triplets, release only
 |
 |-- docs/                            Specification & design documents
 |   |-- ARCHITECTURE.md, HTTP_RANGE_SPEC.md, SCHEDULER_POLICY.md
@@ -901,7 +920,7 @@ This will:
 1. Install missing tools via Homebrew (macOS) or check availability (Linux)
 2. Clone and bootstrap vcpkg at `~/vcpkg`
 3. Initialize the libtorrent git submodule + recursive deps (libdatachannel for WebTorrent)
-4. Detect WebTorrent availability (libdatachannel present -> `WEBTORRENT=ON`)
+4. Leave WebTorrent off, unless `SEEKSERVE_ENABLE_WEBTORRENT=ON` is set
 5. Configure CMake with vcpkg toolchain
 6. Build all targets (core, serve, capi, demo, tests)
 
@@ -951,6 +970,9 @@ All build scripts are in the project root (`setup.sh`) or in the `scripts/` dire
 | First-time C++ SDK build | `./setup.sh debug` |
 | Release build (optimized) | `./setup.sh release` |
 | Run C++ tests | `cd build/debug && ctest` |
+| Run them on the slim library | `cmake --preset slim && cmake --build --preset slim` |
+| Build the Android library alone | `scripts/build-android.sh` |
+| The same, with only Docker | `docker build --platform linux/amd64 -f docker/android.Dockerfile --output build/docker .` |
 | Build iOS native libs | `scripts/build-flutter-natives.sh ios` |
 | Build Android native libs | `scripts/build-flutter-natives.sh android` |
 | Build all native libs | `scripts/build-flutter-natives.sh all` |
@@ -965,7 +987,7 @@ All build scripts are in the project root (`setup.sh`) or in the `scripts/` dire
 The main entry point for building the C++ SDK from scratch. It handles all dependencies (vcpkg, git submodules, CMake configure, and compile).
 
 ```bash
-./setup.sh debug       # Debug build with tests + demo + WebTorrent auto-detect
+./setup.sh debug       # Debug build with tests + demo
 ./setup.sh release     # Optimized release build (no tests)
 ./setup.sh asan        # Debug + AddressSanitizer (memory errors)
 ./setup.sh tsan        # Debug + ThreadSanitizer (data races)
@@ -977,7 +999,7 @@ The main entry point for building the C++ SDK from scratch. It handles all depen
 1. Checks system dependencies (cmake, ninja, git) -- installs via Homebrew on macOS
 2. Clones and bootstraps vcpkg at `~/vcpkg` (full clone, not shallow)
 3. Initializes libtorrent submodule + recursive deps (libdatachannel for WebTorrent)
-4. Detects WebTorrent availability (auto-enables if libdatachannel found)
+4. Leaves WebTorrent off, unless `SEEKSERVE_ENABLE_WEBTORRENT=ON` is set
 5. Configures CMake with vcpkg toolchain
 6. Builds all targets (core, serve, capi, demo, tests)
 
@@ -991,7 +1013,7 @@ build/{debug|release|asan|tsan}/
   seekserve-capi/libseekserve.dylib       # Shared library (macOS)
 ```
 
-**Note:** `setup.sh` auto-detects WebTorrent and enables it (`WEBTORRENT=ON`) if libdatachannel is present. The CMake presets in `CMakePresets.json` have `WEBTORRENT=OFF` by default -- use `setup.sh` or pass `-DSEEKSERVE_ENABLE_WEBTORRENT=ON` manually.
+**Note:** WebTorrent is off everywhere by default. `SEEKSERVE_ENABLE_WEBTORRENT=ON ./setup.sh debug` turns it on, and takes OpenSSL in the place of BoringSSL.
 
 ### `scripts/build-ios.sh` -- iOS Cross-Compilation
 
@@ -1020,40 +1042,55 @@ build/ios-xcframework/seekserve.xcframework
 **Build details:**
 - Deployment target: iOS 15.0
 - Build type: Release
-- WebTorrent: ON
+- WebTorrent: OFF
 - Each slice: ~85 MB (static, all deps combined)
 
 ### `scripts/build-android.sh` -- Android Cross-Compilation
 
-Builds the C++ SDK as shared libraries for 3 Android ABIs.
+Builds the C++ SDK as a shared library for each Android ABI, the same from any machine.
 
 ```bash
-export ANDROID_NDK_HOME=/path/to/ndk    # optional, auto-detected from ~/Library/Android/sdk/ndk/
+scripts/build-android.sh                                        # arm64-v8a, what the app ships
+SEEKSERVE_ANDROID_ABIS="arm64-v8a x86_64" scripts/build-android.sh
+SEEKSERVE_SLIM=OFF scripts/build-android.sh                     # everything in, with libtorrent's logs
+```
+
+**When to use:** When you need to rebuild native libraries for the Android Flutter plugin or for the app.
+
+**Prerequisites:** a C compiler, cmake, ninja, git, curl, zip, unzip, make, perl, pkg-config. The script says which are missing and how to install them. The NDK and vcpkg are downloaded if the right ones are not there.
+
+On a new Mac or macOS VM, with [Homebrew](https://brew.sh) and the network:
+
+```bash
+xcode-select --install
+brew install cmake ninja pkg-config
+git clone -b dev https://github.com/mapo80/seekserve.git && cd seekserve
 scripts/build-android.sh
 ```
 
-**When to use:** When you need to rebuild native libraries for the Android Flutter plugin.
-
-**Prerequisites:** Android NDK (auto-detected from `ANDROID_NDK_HOME`, `ANDROID_HOME`, or `~/Library/Android/sdk/ndk/`), vcpkg at `~/vcpkg`.
+In a clone made before the submodule moved, `git submodule update --init --force extern/libtorrent` first: the patches CMake applied there are in the way of a plain update, and it applies them again.
 
 **What it does:**
-For each ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`):
-1. Configures CMake with NDK toolchain + vcpkg
-2. Builds shared library (`SEEKSERVE_CAPI_STATIC=OFF`)
-3. Uses custom triplet `arm-neon-android` for armeabi-v7a (NDK 29 compatibility)
+1. `android-toolchain.sh` finds the NDK 28.2.13676358 (`ANDROID_NDK_HOME`, the SDK's folders) and a vcpkg with the commit of `vcpkg.json` (`VCPKG_ROOT`, `~/vcpkg`), or downloads them into `build/toolchain`
+2. Restores the libtorrent submodule, if a file of it is missing
+3. vcpkg downloads and compiles the dependencies, at fixed versions and checksums: slow the first time, then from its cache
+4. CMake applies `patches/libtorrent/` to the submodule and configures the build; `cmake/slim.cmake` says what stays out
+5. Compiles libtorrent, `seekserve-core`, `seekserve-serve` and `seekserve-capi`, and links them into one library
+6. Strips it and checks it (`check-android-lib.sh`): the functions of `seekserve_c.h` and nothing else, 16 KB pages, no WebRTC, no path of the machine, no bigger than it was
 
 **Output:**
 ```
-build/android-arm64-v8a/seekserve-capi/libseekserve.so
-build/android-armeabi-v7a/seekserve-capi/libseekserve.so
-build/android-x86_64/seekserve-capi/libseekserve.so
+build/android-<abi>/stripped/libseekserve.so          # the one to ship
+build/android-<abi>/seekserve-capi/libseekserve.so    # with its symbols, to read crashes
 ```
 
-**Build details:**
-- Android platform: API 28 (required for `std::aligned_alloc` in Boost.Asio)
-- Build type: Release
-- WebTorrent: ON
-- Libraries are ~100 MB unstripped
+| Variable | Default | |
+|---|---|---|
+| `SEEKSERVE_ANDROID_ABIS` | `arm64-v8a` | also `x86_64`, for the emulator. Not `armeabi-v7a`: `mp4_sample_cursor.cpp` counts in `__int128`, which 32 bits do not have |
+| `SEEKSERVE_SLIM` | `ON` | see [The Slim Android Library](#the-slim-android-library) |
+| `SEEKSERVE_ENABLE_WEBTORRENT` | `OFF` | `ON` needs `SEEKSERVE_SLIM=OFF` |
+| `SEEKSERVE_TOOLCHAIN_DIR` | `build/toolchain` | where the NDK and vcpkg go when they are missing |
+| `SEEKSERVE_JOBS` | the processors | parallel compilations |
 
 ### `scripts/build-flutter-natives.sh` -- All-in-One Plugin Build
 
@@ -1070,17 +1107,14 @@ scripts/build-flutter-natives.sh android   # Android only
 **What it does:**
 1. Calls `build-ios.sh` and/or `build-android.sh`
 2. Copies XCFramework to `flutter_seekserve/ios/Frameworks/seekserve.xcframework`
-3. Copies `.so` files to `flutter_seekserve/android/src/main/jniLibs/{abi}/libseekserve.so`
-4. Strips Android `.so` debug symbols via `llvm-strip` (~109 MB -> 6-15 MB)
+3. Copies the stripped `.so` files to `flutter_seekserve/android/src/main/jniLibs/{abi}/libseekserve.so`
 
 **Output after build:**
 ```
 flutter_seekserve/
   ios/Frameworks/seekserve.xcframework          # ~170 MB (2 slices)
   android/src/main/jniLibs/
-    arm64-v8a/libseekserve.so                   # ~15 MB (stripped)
-    armeabi-v7a/libseekserve.so                 # ~10 MB (stripped)
-    x86_64/libseekserve.so                      # ~15 MB (stripped)
+    arm64-v8a/libseekserve.so                   # 3.36 MB
 ```
 
 ### `scripts/dev-ios-sim.sh` -- iOS Simulator Dev Loop
@@ -1162,7 +1196,7 @@ The `flutter_seekserve` plugin wraps the C API via `dart:ffi`, providing a high-
 
 ### Building Native Libraries
 
-Native libraries are **not committed** to the repository (they are 200+ MB). Build them with:
+Native libraries are **not committed** to the repository. Build them with:
 
 ```bash
 # Build for all platforms
@@ -1170,10 +1204,10 @@ scripts/build-flutter-natives.sh all
 
 # Or build individually
 scripts/build-flutter-natives.sh ios       # XCFramework (device + simulator)
-scripts/build-flutter-natives.sh android   # 3 ABIs (.so files, stripped)
+scripts/build-flutter-natives.sh android   # arm64-v8a (.so, stripped)
 ```
 
-This builds the C++ SDK with all dependencies (libtorrent, Boost, OpenSSL, libdatachannel) and copies the artifacts to the plugin directories:
+This builds the C++ SDK with all dependencies and copies the artifacts to the plugin directories:
 - iOS: `flutter_seekserve/ios/Frameworks/seekserve.xcframework`
 - Android: `flutter_seekserve/android/src/main/jniLibs/{abi}/libseekserve.so`
 
@@ -1183,9 +1217,7 @@ This builds the C++ SDK with all dependencies (libtorrent, Boost, OpenSSL, libda
 |----------|-------------|----------------|
 | iOS | arm64 (device) | ~85 MB (static, combined with all deps) |
 | iOS | arm64 (simulator) | ~85 MB |
-| Android | arm64-v8a | ~15 MB |
-| Android | armeabi-v7a | ~10 MB |
-| Android | x86_64 | ~15 MB |
+| Android | arm64-v8a | 3.36 MB (1.74 MB compressed) |
 
 ### Dart API
 
@@ -1582,6 +1614,8 @@ GET    /api/torrents/{id}/files           List files in torrent
 POST   /api/torrents/{id}/files/{fi}/select   Select file for streaming
 GET    /api/torrents/{id}/status          Torrent status + metrics
 GET    /api/torrents/{id}/stream-url      Get stream URL for selected file
+POST   /api/torrents/{id}/pause           Pause
+POST   /api/torrents/{id}/resume          Resume
 DELETE /api/torrents/{id}                 Remove torrent
 GET    /api/cache                         List cached files
 POST   /api/server/stop                   Graceful shutdown
@@ -1590,6 +1624,8 @@ POST   /api/server/stop                   Graceful shutdown
 Authentication: `Authorization: Bearer <token>` header or `?token=<token>` query parameter.
 
 All responses include `Access-Control-Allow-Origin: *` for CORS.
+
+A request does what the C API call of the same name does: a torrent added here is there at the next start, a file selected here has its stream.
 
 ---
 
@@ -1620,12 +1656,12 @@ Engine configuration is passed as JSON to `ss_engine_create()` (C API) or via `S
 | `auth_token` | (empty) | Auth token for HTTP servers |
 | `stream_port` | `0` (auto) | HTTP Range server port |
 | `control_port` | `0` (auto) | Control API server port |
-| `max_storage_bytes` | `0` (unlimited) | Offline cache quota |
+| `max_storage_bytes` | `0` (unlimited) | Offline cache quota: past it the oldest entries leave the index, and are no longer `offline_ready`; no file is deleted |
 | `cache_db_path` | `seekserve_cache.db` | SQLite database path |
 | `log_level` | `info` | `debug`, `info`, `warn`, `error` |
 | `enable_webtorrent` | `false` | Enable WebRTC-based BitTorrent peers |
 | `extra_trackers` | `[]` | Additional tracker URLs (including `wss://` for WebTorrent) |
-| `ca_cert_file` | (empty) | PEM file of CAs for HTTPS trackers and web seeds, added to OpenSSL's defaults; required on Android, which has no default CA locations for OpenSSL |
+| `ca_cert_file` | (empty) | PEM file of CAs for HTTPS trackers and web seeds, added to the TLS library's defaults; required on Android, which has no default CA locations for OpenSSL |
 | `max_concurrent_torrents` | libtorrent's | Active downloads at a time (the download queue); `ss_start_torrent` bypasses it |
 | `proxy_enabled`, `proxy_hostname`, `proxy_port` | off | SOCKS5 proxy for peers and trackers, also set later with `ss_set_proxy` |
 | `resume_data` | `false` | Keep each torrent's resume data (no peer addresses) and restore torrents from it, paused |
@@ -1710,25 +1746,24 @@ flutter analyze       # Static analysis (0 errors)
 scripts/build-ios.sh
 ```
 
-Builds a static XCFramework combining 22+ static libraries (libtorrent, Boost, OpenSSL, libdatachannel, seekserve) per architecture slice. Output:
+Builds a static XCFramework combining 22+ static libraries (libtorrent, Boost, BoringSSL, seekserve) per architecture slice. Output:
 
 ```
 build/ios-xcframework/seekserve.xcframework
 ```
 
-### Android (arm64-v8a, armeabi-v7a, x86_64)
+### Android (arm64-v8a, x86_64)
 
 ```bash
-export ANDROID_NDK_HOME=/path/to/ndk   # or auto-detected from ~/Library/Android/sdk/ndk/
 scripts/build-android.sh
 ```
 
-Builds shared libraries for 3 ABIs. Output:
+What it does, its options and its output are in the [Build Commands Reference](#scriptsbuild-androidsh----android-cross-compilation).
 
-```
-build/android-arm64-v8a/seekserve-capi/libseekserve.so
-build/android-armeabi-v7a/seekserve-capi/libseekserve.so
-build/android-x86_64/seekserve-capi/libseekserve.so
+On a machine with nothing but Docker:
+
+```bash
+docker build --platform linux/amd64 -f docker/android.Dockerfile --output build/docker .
 ```
 
 ### Flutter Native Build (all-in-one)
@@ -1739,15 +1774,98 @@ scripts/build-flutter-natives.sh ios     # iOS only
 scripts/build-flutter-natives.sh android # Android only
 ```
 
-Builds for all platforms, strips Android `.so` files (109 MB -> 6-15 MB), and copies artifacts into the Flutter plugin directories.
+Builds for all platforms and copies the artifacts into the Flutter plugin directories.
 
 ### Cross-Compile Notes
 
 - **iOS**: uses vcpkg `arm64-ios` / `arm64-ios-simulator` triplets. Static library (`SEEKSERVE_CAPI_STATIC=ON`).
 - **Android**: uses vcpkg `arm64-android` / `arm-neon-android` / `x64-android` triplets. Shared library.
-- **Android NDK 29**: requires `ANDROID_ARM_NEON=ON` for armeabi-v7a (custom triplet `triplets/arm-neon-android.cmake`).
+- **Android NDK**: 28.2.13676358 and no other, so that every machine compiles the same.
+- **Android host**: macOS or x86_64 Linux; Google has no NDK for Linux on ARM.
 - **Android minSdk 28**: required because Boost.Asio uses `std::aligned_alloc` (API 28+).
-- **WebTorrent ON**: both scripts pass `SEEKSERVE_ENABLE_WEBTORRENT=ON`. OpenSSL is in vcpkg.json for cross-compile.
+- **WebTorrent**: off in both scripts unless `SEEKSERVE_ENABLE_WEBTORRENT=ON`.
+
+---
+
+## The Slim Android Library
+
+`scripts/build-android.sh` leaves out of `libseekserve.so` everything the engine does not use. The C API, the HTTP servers, the database and what goes over the network are the same.
+
+| arm64-v8a, stripped | Before | Now |
+|---|---|---|
+| In the APK | 15.85 MB | **3.36 MB** |
+| Compressed | 6.20 MB | **1.74 MB** |
+| Symbols it shows | 14,672 | 30, the C API |
+
+### Results
+
+- **3,362,120 bytes** for arm64-v8a, stripped: 79% less than before.
+- **On a phone** (Essential PH-1, Android 15), with the tests built the same way: 367 unit tests, 51 of the C API on the library that ships, 170 of integration, all passed; one is skipped, as it needs RTTI.
+- **libtorrent** is at `59b9c607b` of `RC_2_1` (25 December 2026), newer than 2.1.3.
+- **Defects found on the way and corrected**, most of them older than this work: the ends of the next episode forgotten, a crash when the engine closed during a request to the control API, servers that did not start again, a file chosen before the start that was not served, resume data lost. They are in the [CHANGELOG](CHANGELOG.md).
+
+### What went, and what it weighed
+
+| Cut | MB |
+|---|---|
+| The library shows only `ss_*`: the linker drops what nobody reaches | 2.5 |
+| Compiled for size (`-Oz`, LTO, no RTTI, relocations as a bitmap), and without spdlog, fmt, `std::regex`, string streams and the C++ locales, for a [small logger](seekserve-core/include/seekserve/logger.hpp) and plain code | 4.7 |
+| OpenSSL 3, first cut down, then BoringSSL in its place | 3.4 |
+| Parts of libtorrent the engine never uses (patch 0004) | 1.3 |
+| SQLite generated with only what the cache asks | 0.6 |
+
+The figures were taken one after the other while the work went on: they say where the weight was, not what each is worth alone.
+
+`-Oz` costs no measurable CPU while downloading (9.5 s for 384 MB on loopback, on a Mac, as with `-O2`), and the stream server gives 1,200 MiB/s instead of 1,900: a film asks for ten. `-Os` would be 4.0 MB, `-O2` 4.5.
+
+**Out of libtorrent:** its log, the alerts the engine has no handler for, I2P, HTTP proxies, UPnP and NAT-PMP, local peer discovery, torrents with a certificate, mutable torrents, super-seeding, share mode, predictive pieces, the `pread` disk. **Still in:** DHT, uTP, peer exchange, encrypted peers, SOCKS5, v1, v2 and hybrid torrents, HTTPS trackers, web seeds, piece deadlines.
+
+### Where each cut is
+
+| File | |
+|---|---|
+| `cmake/slim.cmake` | the parts of libtorrent, the compiler and linker options, each with its reason |
+| `patches/libtorrent/0004-*` | the switches libtorrent did not have |
+| `vcpkg-ports/` | BoringSSL and the small SQLite: sources, checksums, options |
+| `seekserve-capi/exports.map` | the symbols the library shows |
+
+### What to know
+
+- **An alert the engine starts to handle** goes into `is_alert_used()` of patch 0004 too, or it never comes.
+- **An SQL the cache did not use before** may be one SQLite was built without: the list is in `vcpkg-ports/seekserve-sqlite/portfile.cmake`.
+- **To look into a problem of libtorrent** build with `SEEKSERVE_SLIM=OFF`: the slim library has no libtorrent log.
+- **The other builds are not slim**: iOS and the desktop have the whole of libtorrent and of SQLite.
+- **The size is checked**: `build-android.sh` stops if the arm64 library grows more than 3%. The limit is `most_bytes` there.
+
+### BoringSSL, for every build
+
+HTTPS trackers and web seeds, and the hashes of the pieces, go through [BoringSSL](https://boringssl.googlesource.com/boringssl), Google's own OpenSSL, on every platform. `CMakeLists.txt` takes OpenSSL in its place only with `SEEKSERVE_ENABLE_WEBTORRENT=ON`, as `libdatachannel` is written for it.
+
+- It speaks TLS 1.2 and 1.3: a tracker with only older ones is not reached.
+- Google promises no stable versions to others, so ours is fixed. **To update it**, for a security fix above all: the tag in `vcpkg-ports/boringssl/vcpkg.json`, the `SHA512` in its `portfile.cmake`, then the tests.
+- It is linked into the app statically on iOS: an app with another BoringSSL or OpenSSL inside may not link, as with OpenSSL before.
+
+### The same library from any machine
+
+The NDK, vcpkg, every dependency and libtorrent are at a fixed version, with the checksum of what is downloaded, and no path of the machine goes into the library. A Mac and a bare Ubuntu gave the same bytes, but for the 20 of the build id, which follows the debug symbols: `build-android.sh` prints a `code sha256` without it, to compare two machines.
+
+| Machine | |
+|---|---|
+| Mac with Apple silicon | built here |
+| x86_64 Linux, or Docker | built from a bare Ubuntu 24.04, before the last changes |
+| Intel Mac, a macOS VM with nothing on it | supported by the script, not tried yet |
+| Linux on ARM | only through Docker with `--platform linux/amd64`: Google has no NDK for it |
+
+The `code sha256` of the library described here is `5f10f4e9b17a0dd422210c2998a1445f1baae0d3102d0317280d0e87f6436bfd`.
+
+### Testing it
+
+```bash
+cmake --preset slim && cmake --build --preset slim
+./build/slim/tests/seekserve-unit-tests
+```
+
+It is the slim library with its tests, for the machine at hand: BoringSSL, the small SQLite and the cut libtorrent, with libtorrent's log, which one test reads. The filters that keep a run off the network are those of [RESUME.md](RESUME.md).
 
 ---
 
@@ -1767,7 +1885,7 @@ When WebTorrent is enabled:
 
 **Build time** (CMake):
 ```bash
--DSEEKSERVE_ENABLE_WEBTORRENT=ON    # Default of CMakeLists.txt (desktop builds)
+-DSEEKSERVE_ENABLE_WEBTORRENT=ON    # Off by default on every platform
 ```
 
 The mobile scripts (`scripts/build-android.sh`, `scripts/build-ios.sh`, `scripts/dev-ios-sim.sh`) pass `OFF` unless `SEEKSERVE_ENABLE_WEBTORRENT=ON` is set: WebRTC connections do not go through the SOCKS proxy.
@@ -1804,7 +1922,7 @@ These are automatically initialized by `setup.sh` (`git submodule update --init 
 -DSEEKSERVE_ENABLE_WEBTORRENT=OFF
 ```
 
-The SDK falls back to standard BitTorrent only. Binary size decreases by ~30%.
+The SDK falls back to standard BitTorrent only. It is off in the presets and in the mobile scripts, and the slim library cannot have it.
 
 ---
 
@@ -1828,10 +1946,10 @@ The SDK falls back to standard BitTorrent only. Binary size decreases by ~30%.
 | [libtorrent](https://github.com/arvidn/libtorrent) | Git submodule (a commit of RC_2_1), with `patches/libtorrent/` applied by CMake | BitTorrent protocol, piece management, WebTorrent |
 | [libdatachannel](https://github.com/nicknacknow/libdatachannel) | Nested submodule (via libtorrent) | WebRTC Data Channels for WebTorrent |
 | Boost (Asio, Beast, JSON, System) | vcpkg | HTTP server, async I/O, JSON parsing |
-| [OpenSSL](https://www.openssl.org/) | vcpkg | TLS for libtorrent + libdatachannel |
+| [BoringSSL](https://boringssl.googlesource.com/boringssl) | `vcpkg-ports/` | TLS and hashes for libtorrent |
+| [OpenSSL](https://www.openssl.org/) | vcpkg | In its place, only with WebTorrent |
 | [nlohmann/json](https://github.com/nlohmann/json) | vcpkg | JSON serialization (C++ side) |
-| [spdlog](https://github.com/gabime/spdlog) | vcpkg | Structured logging |
-| [SQLite3](https://www.sqlite.org/) | vcpkg | Offline cache persistence |
+| [SQLite3](https://www.sqlite.org/) | vcpkg; `vcpkg-ports/` in the slim library | Offline cache persistence |
 | [Google Test](https://github.com/google/googletest) | vcpkg | Unit and integration testing |
 | [media_kit](https://github.com/media-kit/media-kit) | pub.dev (UI + app) | Video player for Flutter (libmpv-based) |
 | [path_provider](https://pub.dev/packages/path_provider) | pub.dev (app) | Platform-specific document directory |

@@ -241,9 +241,13 @@ private:
     // Called with mu_ held.
     void end_startup_focus(const TorrentId& id, TorrentState& state,
                            lt::torrent_handle& handle);
-    // The ends ahead of `id` back at the top, after the files' priorities
-    // were set again. Called with mu_ held.
+    // The ends ahead of `id` at the top, over the files' priorities as they
+    // are. Called with mu_ held.
     void apply_ends_ahead(const TorrentId& id, lt::torrent_handle& handle);
+    // Their pieces, to give with the files' priorities when these are set
+    // again; none when they are the ends of `reader`, which has them anyway.
+    // Called with mu_ held.
+    std::vector<PieceIndex> ends_ahead_pieces(const TorrentId& id, FileIndex reader) const;
     // Stops a stream server and waits, bounded, for its connection threads,
     // which own sockets of ioc_.
     static void stop_and_drain(HttpRangeServer& server);
@@ -260,6 +264,14 @@ private:
     void update_shares(const TorrentId& id, FileIndex fi,
                        const std::shared_ptr<ByteSource>& source,
                        const std::string& file_path = "");
+
+    // stop_server, with lifecycle_mu_ held.
+    void stop_servers();
+    // stop_server for a request of the control API, on its own thread.
+    void stop_from_control_api();
+    // The files players read get a new stream on the server just made: one
+    // chosen before it started had none, and stopping ended the others.
+    void renew_streams();
 
     void wire_alerts();
     void start_tick_timer();
@@ -329,6 +341,8 @@ private:
     EventCallback event_cb_;
     mutable std::mutex event_mu_;
 
+    // One start or stop of the servers at a time. Taken before any other.
+    std::mutex lifecycle_mu_;
     std::atomic<bool> server_running_{false};
     // libtorrent's alerts_dropped_alert: alerts lost to a full queue, a read
     // answer among them maybe (app BUG-238, DEC-660).

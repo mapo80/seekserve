@@ -11,6 +11,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -87,6 +88,57 @@ std::string http_get(const std::string& url, const std::string& range) {
     return out;
 }
 
+// A request to the control API; the whole reply.
+std::string ask_api(std::uint16_t port, const std::string& method, const std::string& path,
+                    const std::string& body = "") {
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    timeval tv{10, 0};
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    std::string out;
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) {
+        const std::string req = method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n" +
+                                "Authorization: Bearer tok\r\nContent-Length: " +
+                                std::to_string(body.size()) + "\r\n\r\n" + body;
+        ::send(fd, req.data(), req.size(), 0);
+        char buf[4096];
+        ssize_t n;
+        while ((n = ::recv(fd, buf, sizeof(buf), 0)) > 0) {
+            out.append(buf, static_cast<std::size_t>(n));
+        }
+    }
+    ::close(fd);
+    return out;
+}
+
+int answer_code(const std::string& reply) {
+    return reply.size() < 12 ? 0 : std::stoi(reply.substr(9, 3));
+}
+
+json answer_json(const std::string& reply) {
+    const auto at = reply.find("\r\n\r\n");
+    return at == std::string::npos ? json() : json::parse(reply.substr(at + 4), nullptr, false);
+}
+
+bool is_complete(SeekServeEngine& engine, const std::string& id) {
+    auto j = json::parse(engine.get_status_json(id));
+    return j.value("has_metadata", false) && j.value("progress", 0.0) >= 1.0;
+}
+
+// The bytes of the file make_torrent wrote with `seed`, from the stream.
+void expect_stream(SeekServeEngine& engine, const std::string& id, int seed) {
+    auto url = engine.get_stream_url(id, 0);
+    ASSERT_TRUE(url);
+    const auto reply = http_get(url.value(), "bytes=0-" + std::to_string(kSize - 1));
+    ASSERT_EQ(answer_code(reply), 206) << reply.substr(0, 200);
+    const auto body = reply.substr(reply.find("\r\n\r\n") + 4);
+    ASSERT_EQ(body.size(), static_cast<std::size_t>(kSize));
+    for (int i = 0; i < kSize; ++i) ASSERT_EQ(body[i], static_cast<char>(i * 31 + seed)) << i;
+}
+
 int playhead(SeekServeEngine& engine, const std::string& id) {
     auto j = json::parse(engine.get_status_json(id));
     return j.contains("playhead_piece") ? j["playhead_piece"].get<int>() : -1;
@@ -117,6 +169,171 @@ protected:
     fs::path dir_;
     SeekServeEngine::Config config_;
 };
+
+// Opens connections to a port of this device, one after the other, until it
+// goes: what a player does while the app closes.
+class Knocker {
+public:
+    explicit Knocker(std::uint16_t port) {
+        for (int i = 0; i < 4; ++i) {
+            threads_.emplace_back([this, port] {
+                while (!done_.load()) {
+                    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+                    sockaddr_in addr{};
+                    addr.sin_family = AF_INET;
+                    addr.sin_port = htons(port);
+                    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    }
+                    ::close(fd);
+                }
+            });
+        }
+    }
+    ~Knocker() {
+        done_.store(true);
+        for (auto& t : threads_) t.join();
+    }
+
+private:
+    std::atomic<bool> done_{false};
+    std::vector<std::thread> threads_;
+};
+
+// A port nobody listens on.
+std::uint16_t free_port() {
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof(addr);
+    ::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+    ::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len);
+    ::close(fd);
+    return ntohs(addr.sin_port);
+}
+
+// A connection taken while the servers stop has a socket of the engine's
+// io_context, which goes with the engine: its thread has to end first.
+TEST_F(EngineStreamingTest, ItCanGoWhileAPlayerConnects) {
+    for (int round = 0; round < 10; ++round) {
+        config_.server.stream_port = free_port();
+        SeekServeEngine engine(config_);
+        ASSERT_TRUE(engine.start_server(0));
+        Knocker player(config_.server.stream_port);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20 + round));
+        engine.stop_server();
+    }
+}
+
+TEST_F(EngineStreamingTest, ItCanGoWhileTheControlApiIsAsked) {
+    for (int round = 0; round < 10; ++round) {
+        SeekServeEngine engine(config_);
+        auto port = engine.start_server(0);
+        ASSERT_TRUE(port);
+        Knocker client(port.value());
+        std::this_thread::sleep_for(std::chrono::milliseconds(20 + round));
+        engine.stop_server();
+    }
+}
+
+// The io_context was never restarted: after a stop the ports were open and
+// nobody answered. The stream chosen before has to come back too.
+TEST_F(EngineStreamingTest, TheServersStartAgainAfterAStop) {
+    auto torrent = make_torrent(dir_, "a.mkv", 7);
+    SeekServeEngine engine(config_);
+    ASSERT_TRUE(engine.start_server(0));
+    auto id = engine.add_torrent(torrent);
+    ASSERT_TRUE(id);
+    ASSERT_TRUE(wait_for([&] { return is_complete(engine, id.value()); }));
+    ASSERT_TRUE(engine.select_file(id.value(), 0));
+    expect_stream(engine, id.value(), 7);
+
+    for (int round = 0; round < 3; ++round) {
+        engine.stop_server();
+        auto port = engine.start_server(0);
+        ASSERT_TRUE(port);
+        EXPECT_EQ(answer_code(ask_api(port.value(), "GET", "/api/torrents")), 200);
+        expect_stream(engine, id.value(), 7);
+    }
+}
+
+TEST_F(EngineStreamingTest, AFileChosenBeforeTheServersStartIsServed) {
+    auto torrent = make_torrent(dir_, "a.mkv", 7);
+    SeekServeEngine engine(config_);
+    auto id = engine.add_torrent(torrent);
+    ASSERT_TRUE(id);
+    ASSERT_TRUE(wait_for([&] { return is_complete(engine, id.value()); }));
+    ASSERT_TRUE(engine.select_file(id.value(), 0));
+    ASSERT_TRUE(engine.start_server(0));
+    expect_stream(engine, id.value(), 7);
+}
+
+// JSON that is no object threw on the connection's thread, which ended the
+// process.
+TEST_F(EngineStreamingTest, TheControlApiRefusesABodyItCannotUse) {
+    SeekServeEngine engine(config_);
+    auto port = engine.start_server(0);
+    ASSERT_TRUE(port);
+    for (const char* body : {"[]", "5", "null", "\"x\"", "{\"uri\":5}", "{\"uri\":null}", "{}",
+                             "{\"uri\":\"magnet:\",\"save_path\":[]}", "{", ""}) {
+        EXPECT_EQ(answer_code(ask_api(port.value(), "POST", "/api/torrents", body)), 400) << body;
+    }
+    EXPECT_EQ(answer_code(ask_api(port.value(), "GET", "/api/torrents")), 200);
+}
+
+// It used to act on the session alone: a torrent added there was forgotten
+// at the next start, a file chosen there had no stream, and one removed there
+// came back.
+TEST_F(EngineStreamingTest, TheControlApiDoesWhatTheEngineDoes) {
+    auto torrent = make_torrent(dir_, "a.mkv", 7);
+    SeekServeEngine engine(config_);
+    auto started = engine.start_server(0);
+    ASSERT_TRUE(started);
+    const auto port = started.value();
+
+    auto reply = ask_api(port, "POST", "/api/torrents", json{{"uri", torrent}}.dump());
+    ASSERT_EQ(answer_code(reply), 201) << reply;
+    const auto id = answer_json(reply)["torrent_id"].get<std::string>();
+    EXPECT_EQ(engine.list_torrents(), std::vector<TorrentId>{id});
+    ASSERT_TRUE(wait_for([&] { return is_complete(engine, id); }));
+
+    const auto path = "/api/torrents/" + id;
+    ASSERT_EQ(answer_code(ask_api(port, "POST", path + "/files/0/select")), 200);
+    expect_stream(engine, id, 7);
+
+    EXPECT_EQ(answer_code(ask_api(port, "POST", path + "/pause")), 200);
+    EXPECT_TRUE(wait_for([&] {
+        return answer_json(ask_api(port, "GET", path + "/status")).value("paused", false);
+    }));
+    EXPECT_EQ(answer_code(ask_api(port, "POST", path + "/resume")), 200);
+
+    EXPECT_EQ(answer_code(ask_api(port, "DELETE", path)), 200);
+    EXPECT_TRUE(engine.list_torrents().empty());
+}
+
+// The request stops the servers from its own thread.
+TEST_F(EngineStreamingTest, TheControlApiStopsTheServers) {
+    for (int round = 0; round < 5; ++round) {
+        SeekServeEngine engine(config_);
+        auto port = engine.start_server(0);
+        ASSERT_TRUE(port);
+        const auto before = std::chrono::steady_clock::now();
+        EXPECT_EQ(answer_code(ask_api(port.value(), "POST", "/api/server/stop")), 200);
+        // Every other round the engine goes while that is still going on.
+        if (round % 2 == 0) {
+            ASSERT_TRUE(wait_for([&] {
+                return ask_api(port.value(), "GET", "/api/torrents").empty();
+            }));
+            auto again = engine.start_server(0);
+            ASSERT_TRUE(again) << again.error().message();
+            EXPECT_EQ(answer_code(ask_api(again.value(), "GET", "/api/torrents")), 200);
+        }
+        engine.stop_server();
+        EXPECT_LT(std::chrono::steady_clock::now() - before, std::chrono::seconds(5));
+    }
+}
 
 // The callback used to capture the scheduler of the last select_file of any
 // torrent: a download selected after the stream took its seeks.

@@ -430,8 +430,24 @@ TEST_F(EngineResumeDataTest, RestartsAgainAndAgain) {
         ASSERT_EQ(engine.list_torrents(), std::vector<std::string>{id}) << "run " << run;
         ASSERT_TRUE(wait_for([&] { return status(engine, id).value("has_metadata", false); }))
             << "run " << run;
-        EXPECT_GE(status(engine, id).value("progress", 0.0), 1.0) << "run " << run;
+        // libtorrent looks at the pieces it is told it has a moment after.
+        EXPECT_TRUE(wait_for([&] { return complete(engine, id); }))
+            << "run " << run << ": " << engine.get_status_json(id);
     }
+}
+
+// An app opened and closed at once, before libtorrent has looked at what the
+// resume data says: what was downloaded is not forgotten.
+TEST_F(EngineResumeDataTest, ClosedBeforeItLookedItForgetsNothing) {
+    auto torrent = make_torrent(dir_, "a.mkv", 7);
+    auto id = first_run(torrent);
+    ASSERT_FALSE(id.empty());
+    fs::remove(torrent);
+
+    for (int run = 0; run < 10; ++run) SeekServeEngine engine(config_);
+
+    SeekServeEngine engine(config_);
+    EXPECT_TRUE(wait_for([&] { return complete(engine, id); })) << engine.get_status_json(id);
 }
 
 // A torrent whose metadata never arrived has resume data too (its hashes and

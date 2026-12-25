@@ -1,0 +1,761 @@
+seekserve's patch to libtorrent, applied by the top CMakeLists.txt before
+libtorrent is built, on top of the submodule's commit and of the three before.
+
+Switches for what seekserve's engine never uses, so that cmake/slim.cmake can
+leave it out of the Android library. All are on by default: without them
+libtorrent is built whole, as before.
+
+ http-proxy     HTTP proxies (the engine's only proxy is SOCKS5). They are one
+                of the types of every socket: each one less is a copy less of
+                all the code that reads and writes.
+ ssl-peers      torrents with a certificate. HTTPS trackers and web seeds stay.
+ portmap, lsd   UPnP, NAT-PMP, PCP and local peer discovery, which
+                session_manager.cpp turns off.
+ pread-disk-io  libtorrent 2.1's default disk, which the engine does not take.
+ alert-msg      the text of the alerts (a switch libtorrent's sources had).
+ all-alerts     off, only the alerts engine.cpp handles are made, and
+                peer_log_alert for the tests when the log is on. An alert the
+                engine starts to handle goes into is_alert_used() too, or it
+                never comes.
+
+Two changes hold always and change nothing of what libtorrent does: the
+smart-ban plugin is told apart with a virtual function instead of a
+dynamic_cast, so that libtorrent builds without RTTI, and two strings are put
+together without a string stream, which brings in all of the C++ locales.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 5e2ab0f..a531516 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -787,6 +787,17 @@ target_optional_compile_definitions(torrent-rasterbar PUBLIC FEATURE NAME share-
+ 	DESCRIPTION "Enables share-mode feature" DISABLED TORRENT_DISABLE_SHARE_MODE)
+ target_optional_compile_definitions(torrent-rasterbar PUBLIC FEATURE NAME predictive-pieces DEFAULT ON
+ 	DESCRIPTION "Enables predictive piece announce feature" DISABLED TORRENT_DISABLE_PREDICTIVE_PIECES)
++foreach(part http-proxy portmap lsd pread-disk-io)
++	string(TOUPPER "${part}" macro)
++	string(REPLACE "-" "_" macro "${macro}")
++	target_optional_compile_definitions(torrent-rasterbar PUBLIC FEATURE NAME ${part} DEFAULT ON
++		DESCRIPTION "seekserve: ${part}" DISABLED TORRENT_USE_${macro}=0)
++endforeach()
++target_optional_compile_definitions(torrent-rasterbar PUBLIC FEATURE NAME alert-msg DEFAULT ON
++	DESCRIPTION "seekserve: alert messages" DISABLED TORRENT_DISABLE_ALERT_MSG)
++target_optional_compile_definitions(torrent-rasterbar PUBLIC FEATURE NAME all-alerts DEFAULT ON
++	DESCRIPTION "seekserve: the alerts its engine does not handle" DISABLED TORRENT_ONLY_SEEKSERVE_ALERTS)
++feature_option(ssl-peers "seekserve: SSL torrents" ON)
+ feature_option(fpic "Force build with -fPIC" OFF)
+ target_optional_compile_definitions(torrent-rasterbar PUBLIC FEATURE NAME mmap-disk-io DEFAULT ON
+ 	DESCRIPTION "Enables mmap disk storage" DISABLED TORRENT_HAVE_MMAP=0 TORRENT_HAVE_MAP_VIEW_OF_FILE=0)
+@@ -815,7 +826,7 @@ if(NOT gnutls)
+ 			PUBLIC
+ 				TORRENT_USE_OPENSSL
+ 				TORRENT_USE_LIBCRYPTO
+-				TORRENT_SSL_PEERS
++				$<$<BOOL:${ssl-peers}>:TORRENT_SSL_PEERS>
+ 				OPENSSL_NO_SSL2
+ 				OPENSSL_NO_SSL3
+ 				OPENSSL_NO_TLS1
+diff --git a/include/libtorrent/aux_/alert_manager.hpp b/include/libtorrent/aux_/alert_manager.hpp
+index c647d71..8abf9a0 100644
+--- a/include/libtorrent/aux_/alert_manager.hpp
++++ b/include/libtorrent/aux_/alert_manager.hpp
+@@ -35,6 +35,30 @@ see LICENSE file.
+ namespace libtorrent {
+ namespace aux {
+ 
++	// seekserve: with TORRENT_ONLY_SEEKSERVE_ALERTS the alerts its engine does
++	// not handle are never posted, whatever the mask, and the code that makes
++	// them is left out of the build
++	template <class T>
++	constexpr bool is_alert_used()
++	{
++#ifdef TORRENT_ONLY_SEEKSERVE_ALERTS
++		return T::alert_type == add_torrent_alert::alert_type
++			|| T::alert_type == alerts_dropped_alert::alert_type
++			|| T::alert_type == file_completed_alert::alert_type
++			|| T::alert_type == metadata_received_alert::alert_type
++			|| T::alert_type == piece_finished_alert::alert_type
++			|| T::alert_type == read_piece_alert::alert_type
++			|| T::alert_type == save_resume_data_alert::alert_type
++			|| T::alert_type == save_resume_data_failed_alert::alert_type
++#ifndef TORRENT_DISABLE_LOGGING
++			|| T::alert_type == peer_log_alert::alert_type
++#endif
++			;
++#else
++		return true;
++#endif
++	}
++
+ 	struct TORRENT_EXTRA_EXPORT alert_manager
+ 	{
+ 		explicit alert_manager(int queue_limit
+@@ -46,8 +70,9 @@ namespace aux {
+ 		~alert_manager();
+ 
+ 		template <class T, typename... Args>
+-		void emplace_alert(Args&&... args) try
++		void emplace_alert([[maybe_unused]] Args&&... args) try
+ 		{
++			if constexpr (is_alert_used<T>()) {
+ 			std::unique_lock<std::recursive_mutex> lock(m_mutex);
+ 
+ 			heterogeneous_queue<alert>& queue = m_alerts[m_generation & 1];
+@@ -66,6 +91,7 @@ namespace aux {
+ 				m_allocations[m_generation & 1], std::forward<Args>(args)...);
+ 
+ 			maybe_notify(&alert);
++			}
+ 		}
+ 		catch (std::bad_alloc const&)
+ 		{
+@@ -80,7 +106,8 @@ namespace aux {
+ 		template <class T>
+ 		bool should_post() const
+ 		{
+-			return bool(m_alert_mask.load(std::memory_order_relaxed) & T::static_category);
++			return is_alert_used<T>()
++				&& bool(m_alert_mask.load(std::memory_order_relaxed) & T::static_category);
+ 		}
+ 
+ 		bool wait_for_alert(time_duration max_wait);
+diff --git a/include/libtorrent/aux_/socket_type.hpp b/include/libtorrent/aux_/socket_type.hpp
+index 94f6f4a..cd63db2 100644
+--- a/include/libtorrent/aux_/socket_type.hpp
++++ b/include/libtorrent/aux_/socket_type.hpp
+@@ -35,7 +35,9 @@ namespace libtorrent::aux {
+ 	using socket_type = polymorphic_socket<
+ 		tcp::socket
+ 		, socks5_stream
++#if TORRENT_USE_HTTP_PROXY
+ 		, http_stream
++#endif
+ 		, utp_stream
+ #if TORRENT_USE_I2P
+ 		, i2p_stream
+@@ -46,8 +48,12 @@ namespace libtorrent::aux {
+ #if TORRENT_USE_SSL
+ 		, ssl_stream<tcp::socket>
+ 		, ssl_stream<socks5_stream>
++#if TORRENT_USE_HTTP_PROXY
+ 		, ssl_stream<http_stream>
++#endif
++#ifdef TORRENT_SSL_PEERS
+ 		, ssl_stream<utp_stream>
++#endif
+ #endif
+ 	>;
+ 
+diff --git a/include/libtorrent/config.hpp b/include/libtorrent/config.hpp
+index 6cfa592..1d69d14 100644
+--- a/include/libtorrent/config.hpp
++++ b/include/libtorrent/config.hpp
+@@ -698,6 +698,20 @@ see LICENSE file.
+ #define TORRENT_USE_SSL 0
+ #endif
+ 
++// seekserve: parts that can be left out of a build
++#ifndef TORRENT_USE_HTTP_PROXY
++#define TORRENT_USE_HTTP_PROXY 1
++#endif
++#ifndef TORRENT_USE_PORTMAP
++#define TORRENT_USE_PORTMAP 1
++#endif
++#ifndef TORRENT_USE_LSD
++#define TORRENT_USE_LSD 1
++#endif
++#ifndef TORRENT_USE_PREAD_DISK_IO
++#define TORRENT_USE_PREAD_DISK_IO 1
++#endif
++
+ #if defined TORRENT_SSL_PEERS && !TORRENT_USE_SSL
+ #error compiling with TORRENT_SSL_PEERS requires TORRENT_USE_OPENSSL or TORRENT_USE_GNUTLS
+ #endif
+diff --git a/include/libtorrent/extensions.hpp b/include/libtorrent/extensions.hpp
+index 36e7c0f..f895cf9 100644
+--- a/include/libtorrent/extensions.hpp
++++ b/include/libtorrent/extensions.hpp
+@@ -356,6 +356,11 @@ TORRENT_VERSION_NAMESPACE_3_END
+ 		// peer. For peer source flags, see peer_info::peer_source_flags.
+ 		virtual void on_add_peer(tcp::endpoint const&,
+ 			peer_source_flags_t, add_peer_flags_t) {}
++
++		// hidden
++		// seekserve: tells the smart-ban plugin apart without a dynamic_cast,
++		// so that libtorrent builds without RTTI too
++		virtual bool is_smart_ban() const { return false; }
+ 	};
+ 
+ 	// peer plugins are associated with a specific peer. A peer could be
+diff --git a/src/disk_cache.cpp b/src/disk_cache.cpp
+index 24906e7..f728840 100644
+--- a/src/disk_cache.cpp
++++ b/src/disk_cache.cpp
+@@ -1,3 +1,5 @@
++#include "libtorrent/config.hpp"
++#if TORRENT_USE_PREAD_DISK_IO
+ /*
+ 
+ Copyright (c) 2023, Arvid Norberg
+@@ -1467,3 +1469,4 @@ void disk_cache::clear_piece_impl(cached_piece_entry& cpe, jobqueue_t& aborted)
+ }
+ 
+ }
++#endif // TORRENT_USE_PREAD_DISK_IO
+diff --git a/src/error_code.cpp b/src/error_code.cpp
+index 7e6bc0e..523d25c 100644
+--- a/src/error_code.cpp
++++ b/src/error_code.cpp
+@@ -15,7 +15,7 @@ see LICENSE file.
+ #include "libtorrent/aux_/string_util.hpp" // for to_string()
+ #include "libtorrent/aux_/array.hpp"
+ 
+-#include <sstream>
++#include <string>
+ 
+ namespace libtorrent {
+ 
+@@ -352,10 +352,9 @@ namespace libtorrent {
+ 	std::string print_error(error_code const& ec)
+ 	{
+ 		if (!ec) return {};
+-		std::stringstream ret;
+-		ret << "ERROR: (" << ec.category().name() << ":" << ec.value() << ") "
+-			<< ec.message();
+-		return ret.str();
++		// seekserve: no string stream, which brings in all of the C++ locales
++		return "ERROR: (" + std::string(ec.category().name()) + ":"
++			+ std::to_string(ec.value()) + ") " + ec.message();
+ 	}
+ 
+ }
+diff --git a/src/http_connection.cpp b/src/http_connection.cpp
+index b185b56..3ee86dd 100644
+--- a/src/http_connection.cpp
++++ b/src/http_connection.cpp
+@@ -38,7 +38,6 @@ see LICENSE file.
+ #include <functional>
+ #include <string>
+ #include <algorithm>
+-#include <sstream>
+ 
+ using namespace std::placeholders;
+ 
+@@ -169,7 +168,8 @@ void http_connection::get(std::string const& url, time_duration timeout
+ 	}
+ #endif
+ 
+-	std::stringstream request;
++	// seekserve: no string stream, which brings in all of the C++ locales
++	std::string request;
+ 
+ 	// exclude ssl here, because SSL assumes CONNECT support in the
+ 	// proxy and is handled at the lower layer
+@@ -181,36 +181,53 @@ void http_connection::get(std::string const& url, time_duration timeout
+ 	{
+ 		// if we're using an http proxy and not an ssl
+ 		// connection, just do a regular http proxy request
+-		request << "GET " << url << " HTTP/1.1\r\n";
++		request += "GET ";
++		request += url;
++		request += " HTTP/1.1\r\n";
+ 		if (ps->type == settings_pack::http_pw)
+-			request << "Proxy-Authorization: Basic " << base64encode(
+-				ps->username + ":" + ps->password) << "\r\n";
++		{
++			request += "Proxy-Authorization: Basic ";
++			request += base64encode(ps->username + ":" + ps->password);
++			request += "\r\n";
++		}
+ 
+-		request << "Host: " << format_host_header(hostname, port, default_port) << "\r\n";
++		request += "Host: ";
++		request += format_host_header(hostname, port, default_port);
++		request += "\r\n";
+ 
+ 		hostname = ps->hostname;
+ 		port = ps->port;
+ 	}
+ 	else
+ 	{
+-		request << "GET " << path
+-				<< " HTTP/1.1\r\nHost: " << format_host_header(hostname, port, default_port)
+-				<< "\r\n";
++		request += "GET ";
++		request += path;
++		request += " HTTP/1.1\r\nHost: ";
++		request += format_host_header(hostname, port, default_port);
++		request += "\r\n";
+ 	}
+ 
+ //	request << "Accept: */*\r\n";
+ 
+ 	if (!m_user_agent.empty())
+-		request << "User-Agent: " << m_user_agent << "\r\n";
++	{
++		request += "User-Agent: ";
++		request += m_user_agent;
++		request += "\r\n";
++	}
+ 
+-	request << "Accept-Encoding: gzip\r\n";
++	request += "Accept-Encoding: gzip\r\n";
+ 
+ 	if (!auth.empty())
+-		request << "Authorization: Basic " << base64encode(auth) << "\r\n";
++	{
++		request += "Authorization: Basic ";
++		request += base64encode(auth);
++		request += "\r\n";
++	}
+ 
+-	request << "Connection: close\r\n\r\n";
++	request += "Connection: close\r\n\r\n";
+ 
+-	m_sendbuffer.assign(request.str());
++	m_sendbuffer.assign(request);
+ 	m_url = url;
+ 	start(hostname, port, timeout
+ 		, ps, ssl, handle_redirects, bind_addr, m_resolve_flags
+@@ -644,6 +661,7 @@ void http_connection::connect()
+ 
+ 	if (m_proxy.send_host_in_connect || proxy_hostname_in_connect)
+ 	{
++#if TORRENT_USE_HTTP_PROXY
+ 		if (auto* inner1 = std::get_if<http_stream>(&*m_sock))
+ 		{
+ 			inner1->set_host(m_hostname);
+@@ -653,6 +671,7 @@ void http_connection::connect()
+ 		{
+ 			inner2->next_layer().set_host(m_hostname);
+ 		}
++#endif
+ #endif
+ 	}
+ 
+diff --git a/src/instantiate_connection.cpp b/src/instantiate_connection.cpp
+index a342515..d1c7bfe 100644
+--- a/src/instantiate_connection.cpp
++++ b/src/instantiate_connection.cpp
+@@ -32,7 +32,7 @@ namespace libtorrent::aux {
+ 
+ 		if (sm)
+ 		{
+-#if TORRENT_USE_SSL
++#ifdef TORRENT_SSL_PEERS
+ 			if (ssl_context)
+ 			{
+ 				ssl_stream<utp_stream> s(ios, *static_cast<ssl::context*>(ssl_context));
+@@ -72,6 +72,7 @@ namespace libtorrent::aux {
+ 				return socket_type(tcp::socket(ios));
+ 			}
+ 		}
++#if TORRENT_USE_HTTP_PROXY
+ 		else if (ps.type == settings_pack::http
+ 			|| ps.type == settings_pack::http_pw)
+ 		{
+@@ -96,6 +97,7 @@ namespace libtorrent::aux {
+ 			}
+ 
+ 		}
++#endif
+ 		else if (ps.type == settings_pack::socks5
+ 			|| ps.type == settings_pack::socks5_pw
+ 			|| ps.type == settings_pack::socks4)
+diff --git a/src/lsd.cpp b/src/lsd.cpp
+index e26899a..42bc517 100644
+--- a/src/lsd.cpp
++++ b/src/lsd.cpp
+@@ -1,3 +1,5 @@
++#include "libtorrent/config.hpp"
++#if TORRENT_USE_LSD
+ /*
+ 
+ Copyright (c) 2007-2012, 2014-2022, Arvid Norberg
+@@ -334,3 +336,4 @@ void lsd::close()
+ }
+ 
+ } // libtorrent::aux namespace
++#endif // TORRENT_USE_LSD
+diff --git a/src/natpmp.cpp b/src/natpmp.cpp
+index 4dbd08f..e102c75 100644
+--- a/src/natpmp.cpp
++++ b/src/natpmp.cpp
+@@ -1,3 +1,5 @@
++#include "libtorrent/config.hpp"
++#if TORRENT_USE_PORTMAP
+ /*
+ 
+ Copyright (c) 2007-2010, 2012, 2015-2022, Arvid Norberg
+@@ -935,3 +937,4 @@ void natpmp::close_impl()
+ }
+ 
+ } // namespace libtorrent
++#endif // TORRENT_USE_PORTMAP
+diff --git a/src/pread_disk_io.cpp b/src/pread_disk_io.cpp
+index 93a2d1e..32fc457 100644
+--- a/src/pread_disk_io.cpp
++++ b/src/pread_disk_io.cpp
+@@ -1,3 +1,5 @@
++#include "libtorrent/config.hpp"
++#if TORRENT_USE_PREAD_DISK_IO
+ /*
+ 
+ Copyright (c) 2022, Arvid Norberg
+@@ -2526,3 +2528,4 @@ void pread_disk_io::add_completed_jobs_impl(
+ }
+ 
+ }
++#endif // TORRENT_USE_PREAD_DISK_IO
+diff --git a/src/pread_storage.cpp b/src/pread_storage.cpp
+index c05c7b7..49654fa 100644
+--- a/src/pread_storage.cpp
++++ b/src/pread_storage.cpp
+@@ -1,3 +1,5 @@
++#include "libtorrent/config.hpp"
++#if TORRENT_USE_PREAD_DISK_IO
+ /*
+ 
+ Copyright (c) 2022, Arvid Norberg
+@@ -920,3 +922,4 @@ pread_storage::pread_storage(
+ 		return false;
+ 	}
+ } // namespace libtorrent::aux
++#endif // TORRENT_USE_PREAD_DISK_IO
+diff --git a/src/session.cpp b/src/session.cpp
+index 837ea36..03bdaa6 100644
+--- a/src/session.cpp
++++ b/src/session.cpp
+@@ -492,7 +492,7 @@ namespace {
+ 	TORRENT_EXPORT std::unique_ptr<disk_interface> default_disk_io_constructor(
+ 		io_context& ios, settings_interface const& sett, counters& cnt)
+ 	{
+-#if TORRENT_HAVE_PREAD || defined TORRENT_WINDOWS
++#if TORRENT_USE_PREAD_DISK_IO && (TORRENT_HAVE_PREAD || defined TORRENT_WINDOWS)
+ 		return pread_disk_io_constructor(ios, sett, cnt);
+ #elif TORRENT_HAVE_MMAP || TORRENT_HAVE_MAP_VIEW_OF_FILE
+ #include "libtorrent/aux_/disable_deprecation_warnings_push.hpp"
+diff --git a/src/session_impl.cpp b/src/session_impl.cpp
+index bedd034..03a0d0d 100644
+--- a/src/session_impl.cpp
++++ b/src/session_impl.cpp
+@@ -2505,9 +2505,15 @@ retry:
+ #endif
+ 			if ((*remove_iter)->sock) (*remove_iter)->sock->close(ec);
+ 			if ((*remove_iter)->udp_sock) (*remove_iter)->udp_sock->sock.close();
++#if TORRENT_USE_PORTMAP
+ 			if ((*remove_iter)->natpmp_mapper) (*remove_iter)->natpmp_mapper->close();
++#endif
++#if TORRENT_USE_PORTMAP
+ 			if ((*remove_iter)->upnp_mapper) (*remove_iter)->upnp_mapper->close();
++#endif
++#if TORRENT_USE_LSD
+ 			if ((*remove_iter)->lsd) (*remove_iter)->lsd->close();
++#endif
+ 			remove_iter = m_listen_sockets.erase(remove_iter);
+ 		}
+ 
+@@ -2682,6 +2688,7 @@ retry:
+ 		tcp::endpoint const tcp_ep = s.sock ? s.sock->local_endpoint() : tcp::endpoint();
+ 		udp::endpoint const udp_ep = s.udp_sock ? s.udp_sock->sock.local_endpoint() : udp::endpoint();
+ 
++#if TORRENT_USE_PORTMAP
+ 		if ((mask & remap_natpmp) && s.natpmp_mapper)
+ 		{
+ 			map_port(*s.natpmp_mapper, portmap_protocol::tcp, tcp_ep
+@@ -2689,6 +2696,8 @@ retry:
+ 			map_port(*s.natpmp_mapper, portmap_protocol::udp, make_tcp(udp_ep)
+ 				, s.udp_port_mapping[portmap_transport::natpmp].mapping, s.device);
+ 		}
++#endif
++#if TORRENT_USE_PORTMAP
+ 		if ((mask & remap_upnp) && s.upnp_mapper)
+ 		{
+ 			map_port(*s.upnp_mapper, portmap_protocol::tcp, tcp_ep
+@@ -2696,6 +2705,7 @@ retry:
+ 			map_port(*s.upnp_mapper, portmap_protocol::udp, make_tcp(udp_ep)
+ 				, s.udp_port_mapping[portmap_transport::upnp].mapping, s.device);
+ 		}
++#endif
+ 	}
+ 
+ #if TORRENT_USE_I2P
+@@ -5725,7 +5735,7 @@ retry:
+ 
+ 			utp_socket_impl* impl = nullptr;
+ 			transport ssl = transport::plaintext;
+-#if TORRENT_USE_SSL
++#ifdef TORRENT_SSL_PEERS
+ 			if (std::get_if<ssl_stream<utp_stream>>(&s.var()) != nullptr)
+ 			{
+ 				impl = std::get<ssl_stream<utp_stream>>(s).next_layer().get_impl();
+@@ -6187,7 +6197,9 @@ retry:
+ 		// use internal listen port for local peers
+ 		for (auto const& s : m_listen_sockets)
+ 		{
++#if TORRENT_USE_LSD
+ 			if (s->lsd) s->lsd->announce(ih, port);
++#endif
+ 		}
+ 	}
+ 
+@@ -6223,6 +6235,7 @@ retry:
+ 
+ 	void session_impl::start_natpmp(std::shared_ptr<aux::listen_socket_t> const& s)
+ 	{
++#if TORRENT_USE_PORTMAP
+ 		// don't create mappings for local IPv6 addresses
+ 		// they can't be reached from outside of the local network anyways
+ 		if (is_v6(s->local_endpoint) && is_local(s->local_endpoint.address()))
+@@ -6251,6 +6264,7 @@ retry:
+ 			}
+ 			s->natpmp_mapper->start(ip, gateway_addr);
+ 		}
++#endif
+ 	}
+ 
+ 	void session_impl::on_port_mapping(port_mapping_t const mapping
+@@ -7417,6 +7431,7 @@ retry:
+ 
+ 	void session_impl::start_lsd()
+ 	{
++#if TORRENT_USE_LSD
+ 		INVARIANT_CHECK;
+ 
+ 		for (auto& s : m_listen_sockets)
+@@ -7437,6 +7452,7 @@ retry:
+ 			}
+ 		}
+ 		update_lsd_announce_interval();
++#endif
+ 	}
+ 
+ 	void session_impl::start_natpmp()
+@@ -7461,6 +7477,7 @@ retry:
+ 
+ 	void session_impl::start_upnp(std::shared_ptr<aux::listen_socket_t> const& s)
+ 	{
++#if TORRENT_USE_PORTMAP
+ 		// until we support SSDP over an IPv6 network (
+ 		// https://en.wikipedia.org/wiki/Simple_Service_Discovery_Protocol )
+ 		// there's no point in starting upnp on one.
+@@ -7483,6 +7500,7 @@ retry:
+ 				, listen_socket_handle(s));
+ 			s->upnp_mapper->start();
+ 		}
++#endif
+ 	}
+ 
+ 	std::vector<port_mapping_t> session_impl::add_port_mapping(portmap_protocol const t
+@@ -7493,10 +7511,14 @@ retry:
+ 		for (auto& s : m_listen_sockets)
+ 		{
+ 			tcp::endpoint const ep{s->local_endpoint.address(), static_cast<std::uint16_t>(local_port)};
++#if TORRENT_USE_PORTMAP
+ 			if (s->upnp_mapper) ret.push_back(s->upnp_mapper->add_mapping(
+ 				t, external_port, ep, s->device));
++#endif
++#if TORRENT_USE_PORTMAP
+ 			if (s->natpmp_mapper) ret.push_back(s->natpmp_mapper->add_mapping(
+ 				t, external_port, ep, s->device));
++#endif
+ 		}
+ 		return ret;
+ 	}
+@@ -7505,8 +7527,12 @@ retry:
+ 	{
+ 		for (auto& s : m_listen_sockets)
+ 		{
++#if TORRENT_USE_PORTMAP
+ 			if (s->upnp_mapper) s->upnp_mapper->delete_mapping(handle);
++#endif
++#if TORRENT_USE_PORTMAP
+ 			if (s->natpmp_mapper) s->natpmp_mapper->delete_mapping(handle);
++#endif
+ 		}
+ 	}
+ 
+@@ -7523,7 +7549,9 @@ retry:
+ 		for (auto& s : m_listen_sockets)
+ 		{
+ 			if (!s->lsd) continue;
++#if TORRENT_USE_LSD
+ 			s->lsd->close();
++#endif
+ 			s->lsd.reset();
+ 		}
+ 	}
+@@ -7535,7 +7563,9 @@ retry:
+ 			s->tcp_port_mapping[portmap_transport::natpmp] = listen_port_mapping();
+ 			s->udp_port_mapping[portmap_transport::natpmp] = listen_port_mapping();
+ 			if (!s->natpmp_mapper) continue;
++#if TORRENT_USE_PORTMAP
+ 			s->natpmp_mapper->close();
++#endif
+ 			s->natpmp_mapper.reset();
+ 		}
+ 	}
+@@ -7547,7 +7577,9 @@ retry:
+ 			if (!s->upnp_mapper) continue;
+ 			s->tcp_port_mapping[portmap_transport::upnp] = listen_port_mapping();
+ 			s->udp_port_mapping[portmap_transport::upnp] = listen_port_mapping();
++#if TORRENT_USE_PORTMAP
+ 			s->upnp_mapper->close();
++#endif
+ 			s->upnp_mapper.reset();
+ 		}
+ 	}
+diff --git a/src/smart_ban.cpp b/src/smart_ban.cpp
+index bc3ac57..19c3b79 100644
+--- a/src/smart_ban.cpp
++++ b/src/smart_ban.cpp
+@@ -53,6 +53,8 @@ namespace {
+ 			: m_torrent(t)
+ 		{}
+ 
++		bool is_smart_ban() const override { return true; }
++
+ 		// explicitly disallow assignment, to silence msvc warning
+ 		smart_ban_plugin& operator=(smart_ban_plugin const&) = delete;
+ 
+@@ -333,7 +335,7 @@ namespace libtorrent {
+ 
+ 		void smart_ban_notify_erase_peers(torrent_plugin* ext, span<aux::torrent_peer* const> peers)
+ 		{
+-			if (auto* sb = dynamic_cast<smart_ban_plugin*>(ext)) sb->on_erase_peers(peers);
++			if (ext->is_smart_ban()) static_cast<smart_ban_plugin*>(ext)->on_erase_peers(peers);
+ 		}
+ 
+ 		// Defined here for the same reason as smart_ban_notify_erase_peers()
+@@ -343,8 +345,8 @@ namespace libtorrent {
+ 
+ 		void smart_ban_notify_clear_peers(torrent_plugin* ext)
+ 		{
+-			if (auto* sb = dynamic_cast<smart_ban_plugin*>(ext))
+-				sb->on_clear_peers();
++			if (ext->is_smart_ban())
++				static_cast<smart_ban_plugin*>(ext)->on_clear_peers();
+ 		}
+ 	}
+ 
+diff --git a/src/socket_type.cpp b/src/socket_type.cpp
+index afdacf1..654a9f8 100644
+--- a/src/socket_type.cpp
++++ b/src/socket_type.cpp
+@@ -68,7 +68,9 @@ namespace aux {
+ 	{
+ 		return std::get_if<utp_stream>(&s)
+ #if TORRENT_USE_SSL
++#ifdef TORRENT_SSL_PEERS
+ 			|| std::get_if<ssl_stream<utp_stream>>(&s)
++#endif
+ #endif
+ 			;
+ 	}
+@@ -90,7 +92,9 @@ namespace aux {
+ 	struct idx_visitor {
+ 		socket_type_t operator()(tcp::socket const&) const { return socket_type_t::tcp; }
+ 		socket_type_t operator()(socks5_stream const&) const { return socket_type_t::socks5; }
++#if TORRENT_USE_HTTP_PROXY
+ 		socket_type_t operator()(http_stream const&) const { return socket_type_t::http; }
++#endif
+ 		socket_type_t operator()(utp_stream const&) const { return socket_type_t::utp; }
+ #if TORRENT_USE_I2P
+ 		socket_type_t operator()(i2p_stream const&) const { return socket_type_t::i2p; }
+@@ -101,8 +105,12 @@ namespace aux {
+ #if TORRENT_USE_SSL
+ 		socket_type_t operator()(ssl_stream<tcp::socket> const&) const { return socket_type_t::tcp_ssl; }
+ 		socket_type_t operator()(ssl_stream<socks5_stream> const&) const { return socket_type_t::socks5_ssl; }
++#if TORRENT_USE_HTTP_PROXY
+ 		socket_type_t operator()(ssl_stream<http_stream> const&) const { return socket_type_t::http_ssl; }
++#endif
++#ifdef TORRENT_SSL_PEERS
+ 		socket_type_t operator()(ssl_stream<utp_stream> const&) const { return socket_type_t::utp_ssl; }
++#endif
+ #endif
+ 	};
+ 
+@@ -118,7 +126,7 @@ namespace aux {
+ 
+ 	struct set_close_reason_visitor {
+ 		close_reason_t code_;
+-#if TORRENT_USE_SSL
++#ifdef TORRENT_SSL_PEERS
+ 		void operator()(ssl_stream<utp_stream>& s) const
+ 		{ s.next_layer().set_close_reason(code_); }
+ #endif
+@@ -134,7 +142,7 @@ namespace aux {
+ 	}
+ 
+ 	struct get_close_reason_visitor {
+-#if TORRENT_USE_SSL
++#ifdef TORRENT_SSL_PEERS
+ 		close_reason_t operator()(ssl_stream<utp_stream> const& s) const
+ 		{ return s.next_layer().get_close_reason(); }
+ #endif
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index d6f6378..facadd3 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -7545,6 +7545,7 @@ bool trigger_announce(aux::session_interface& ses,
+ 		aux::socket_type s = instantiate_connection(m_ses.get_context()
+ 			, m_ses.proxy(), userdata, nullptr, true, false);
+ 
++#if TORRENT_USE_HTTP_PROXY
+ 		if (auto* inner = std::get_if<http_stream>(&s))
+ 		{
+ 			// the web seed connection will talk immediately to
+@@ -7552,6 +7553,7 @@ bool trigger_announce(aux::session_interface& ses,
+ 			inner->set_no_connect(true);
+ 		}
+ 
++#endif
+ 		std::string hostname;
+ 		std::string path;
+ 		error_code ec;
+@@ -7615,6 +7617,7 @@ bool trigger_announce(aux::session_interface& ses,
+ 		if (!is_ip
+ 			&& (proxy_hostnames || settings().get_bool(settings_pack::proxy_send_host_in_connect)))
+ 		{
++#if TORRENT_USE_HTTP_PROXY
+ 			if (auto* inner1 = std::get_if<http_stream>(&s))
+ 			{
+ 				inner1->set_host(hostname);
+@@ -7624,6 +7627,7 @@ bool trigger_announce(aux::session_interface& ses,
+ 			{
+ 				inner2->next_layer().set_host(hostname);
+ 			}
++#endif
+ #endif
+ 		}
+ 
+diff --git a/src/upnp.cpp b/src/upnp.cpp
+index 2dab4d5..70b5955 100644
+--- a/src/upnp.cpp
++++ b/src/upnp.cpp
+@@ -1,3 +1,5 @@
++#include "libtorrent/config.hpp"
++#if TORRENT_USE_PORTMAP
+ /*
+ 
+ Copyright (c) 2019, Amir Abrams
+@@ -1785,3 +1787,4 @@ void upnp::close()
+ }
+ 
+ }
++#endif // TORRENT_USE_PORTMAP
+diff --git a/src/web_peer_connection.cpp b/src/web_peer_connection.cpp
+index 280f621f8..ebe950240 100644
+--- a/src/web_peer_connection.cpp
++++ b/src/web_peer_connection.cpp
+@@ -484,7 +484,11 @@ void web_peer_connection::write_request(peer_request const& r)
+ 	// SSL connections are tunnelled through the proxy with CONNECT, and when
+ 	// peer connections aren't proxied we're connected to the web server
+ 	// directly. Only a plain http_stream speaks HTTP to the proxy
++#if TORRENT_USE_HTTP_PROXY
+ 	bool const using_proxy = std::get_if<http_stream>(&get_socket()) != nullptr;
++#else
++	bool const using_proxy = false;
++#endif
+ 
+ 	// the number of pad files that have been "requested". In case we _only_
+ 	// request padfiles, we can't rely on handling them in the on_receive()

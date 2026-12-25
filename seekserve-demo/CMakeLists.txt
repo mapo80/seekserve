@@ -7,5 +7,4 @@ target_link_libraries(seekserve-demo
         seekserve-core
         seekserve-serve
         nlohmann_json::nlohmann_json
-        spdlog::spdlog
 )

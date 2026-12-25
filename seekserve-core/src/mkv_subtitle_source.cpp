@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include <spdlog/spdlog.h>
+#include "seekserve/logger.hpp"
 
 #include "seekserve/mkv_structure.hpp"
 #include "seekserve/mp4_mkv_file.hpp"
@@ -43,13 +43,13 @@ Result<void> MkvSubtitleSource::prepare(std::chrono::milliseconds wait) {
     std::shared_ptr<const RebuiltFile> built = rebuilt.value();
     SubtitleShareState state = SubtitleShareState::ready;
     if (built) {
-        spdlog::info("MkvSubtitleSource: {} subtitle lines in a file of {} bytes{}", track_->cues.size(),
+        logger::info("MkvSubtitleSource: {} subtitle lines in a file of {} bytes{}", track_->cues.size(),
                      built->size(), from_mp4 ? ", from an MP4" : "");
     } else {
         built = std::make_shared<const PieceListFile>(passthrough_layout(inner_->file_size()));
         state = SubtitleShareState::unsupported;
         from_mp4 = false;
-        spdlog::warn("MkvSubtitleSource: served without subtitles: {}", why);
+        logger::warn("MkvSubtitleSource: served without subtitles: {}", why);
     }
     {
         std::lock_guard lock(mu_);

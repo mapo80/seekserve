@@ -7,7 +7,7 @@
 #include "seekserve/tracker_turn.hpp"
 #include "seekserve/wait_piece.hpp"
 
-#include <spdlog/spdlog.h>
+#include "seekserve/logger.hpp"
 #include <nlohmann/json.hpp>
 
 #include <libtorrent/alert_types.hpp>
@@ -20,7 +20,8 @@
 #include <algorithm>
 #include <optional>
 #include <mutex>
-#include <filesystem>
+#include <cerrno>
+#include <cstdlib>
 #include <thread>
 
 namespace seekserve {
@@ -172,7 +173,7 @@ SeekServeEngine::SeekServeEngine(const Config& config)
                     ++from_resume_data;
                     continue;
                 }
-                spdlog::warn("Engine: resume data of {} not usable, restoring from its URI", id);
+                logger::warn("Engine: resume data of {} not usable, restoring from its URI", id);
             }
         }
 
@@ -184,12 +185,12 @@ SeekServeEngine::SeekServeEngine(const Config& config)
         atp.paused = resume;
         auto result = sessions_->add_torrent(atp);
         if (!result) {
-            spdlog::warn("Engine: failed to restore torrent {}: {}", id, result.error().message());
+            logger::warn("Engine: failed to restore torrent {}: {}", id, result.error().message());
             cache_->remove_torrent_uri(id);
         }
     }
     if (!saved.empty()) {
-        spdlog::info("Engine: restored {} torrent(s), {} from resume data",
+        logger::info("Engine: restored {} torrent(s), {} from resume data",
                      saved.size(), from_resume_data);
     }
 }
@@ -238,7 +239,7 @@ void SeekServeEngine::wire_alerts() {
     sessions_->alert_dispatcher().on<lt::add_torrent_alert>(
         [this](const lt::add_torrent_alert& a) {
             if (a.error) {
-                spdlog::error("Engine: add_torrent error: {}", a.error.message());
+                logger::error("Engine: add_torrent error: {}", a.error.message());
                 fire_event("error", "{\"message\":\"" + a.error.message() + "\"}");
                 return;
             }
@@ -305,6 +306,7 @@ void SeekServeEngine::wire_alerts() {
             auto fi = static_cast<FileIndex>(a.index);
 
             cache_->on_file_completed(id, fi);
+            cache_->enforce_quota();
             fire_event("file_completed",
                 "{\"torrent_id\":\"" + id + "\",\"file_index\":" + std::to_string(fi) + "}");
             request_resume_data(a.handle);
@@ -366,7 +368,20 @@ Result<TorrentId> SeekServeEngine::add_torrent(const std::string& uri,
         // Its metadata already in, no alert will look at the marks just
         // saved; one that came before the save found none.
         auto handle = sessions_->get_handle(id);
-        if (handle.is_valid() && keep_private(id, handle)) request_resume_data(handle);
+        if (handle.is_valid()) {
+            keep_private(id, handle);
+            // The resume data asked by the alert of the add may have come
+            // before the row that holds them, saved above: asked again, even
+            // if libtorrent has nothing new. Without the metadata yet, the
+            // alert that brings it asks for them.
+            try {
+                if (handle.torrent_file()) {
+                    request_resume_data(handle, /*flush_to_disk=*/false, /*even_if_unchanged=*/true);
+                }
+            } catch (const std::exception& e) {
+                logger::debug("Engine: torrent {} went while it was added: {}", id, e.what());
+            }
+        }
     }
     return result;
 }
@@ -410,11 +425,11 @@ bool SeekServeEngine::keep_private(const TorrentId& id, const lt::torrent_handle
         if (pex_was_on) handle.set_flags(lt::torrent_flags::disable_pex);
         const auto removed = take_trackers_away(handle, *added);
         if (removed == 0 && !pex_was_on) return false;
-        spdlog::info("Engine: torrent {} is private, {} added tracker(s) taken away", id, removed);
+        logger::info("Engine: torrent {} is private, {} added tracker(s) taken away", id, removed);
         return true;
     } catch (const std::exception& e) {
         // Its files are known all the same: the metadata goes on.
-        spdlog::warn("Engine: private torrent {} left as it is: {}", id, e.what());
+        logger::warn("Engine: private torrent {} left as it is: {}", id, e.what());
         return false;
     }
 }
@@ -465,7 +480,7 @@ Result<void> SeekServeEngine::pause_torrent(const TorrentId& id) {
     // a pause really stops downloading and seeding.
     handle.unset_flags(lt::torrent_flags::auto_managed);
     handle.pause();
-    spdlog::info("Engine: paused torrent {}", id);
+    logger::info("Engine: paused torrent {}", id);
     fire_event("torrent_paused", "{\"torrent_id\":\"" + id + "\"}");
     request_resume_data(id);
     return {};
@@ -487,7 +502,7 @@ void try_again_after_error(const lt::torrent_handle& handle, const TorrentId& id
         return;  // Removed meanwhile: the resume answers for it.
     }
     if (!st.errc) return;
-    spdlog::warn("Engine: torrent {} in error ({}), checked again", id, st.errc.message());
+    logger::warn("Engine: torrent {} in error ({}), checked again", id, st.errc.message());
     handle.force_recheck();
 }
 
@@ -504,7 +519,7 @@ Result<void> SeekServeEngine::resume_torrent(const TorrentId& id) {
     try_again_after_error(handle, id);
     handle.set_flags(lt::torrent_flags::auto_managed);
     handle.resume();
-    spdlog::info("Engine: resumed torrent {}", id);
+    logger::info("Engine: resumed torrent {}", id);
     fire_event("torrent_resumed", "{\"torrent_id\":\"" + id + "\"}");
     return {};
 }
@@ -520,7 +535,7 @@ Result<void> SeekServeEngine::start_torrent(const TorrentId& id) {
     // As resume_torrent: starting it again is trying again.
     try_again_after_error(handle, id);
     handle.resume();
-    spdlog::info("Engine: started torrent {} outside the queue", id);
+    logger::info("Engine: started torrent {} outside the queue", id);
     fire_event("torrent_resumed", "{\"torrent_id\":\"" + id + "\"}");
     return {};
 }
@@ -539,12 +554,12 @@ Result<void> SeekServeEngine::force_reannounce(const TorrentId& id) {
             if (tracker_turn(tracker) == TrackerTurn::ask) handle.force_reannounce(0, tracker.url);
         }
         const auto tally = tracker_tally(trackers);
-        spdlog::info("Engine: trackers of torrent {} asked again {}, refused {}, under way {}; "
+        logger::info("Engine: trackers of torrent {} asked again {}, refused {}, under way {}; "
                      "until now answered {}, failures {}",
                      id, tally.ask, tally.refused, tally.under_way, tally.answered, tally.failures);
     } catch (const std::exception& e) {
         // The torrent went in between.
-        spdlog::debug("Engine: no reannounce for {}: {}", id, e.what());
+        logger::debug("Engine: no reannounce for {}: {}", id, e.what());
         return make_error_code(errc::torrent_not_found);
     }
     return {};
@@ -556,7 +571,7 @@ Result<void> SeekServeEngine::recheck_torrent(const TorrentId& id) {
         return make_error_code(errc::torrent_not_found);
     }
     handle.force_recheck();
-    spdlog::info("Engine: recheck of torrent {}", id);
+    logger::info("Engine: recheck of torrent {}", id);
     return {};
 }
 
@@ -576,7 +591,7 @@ Result<void> SeekServeEngine::remove_trackers(const TorrentId& id,
             // The torrent left the session meanwhile.
             return make_error_code(errc::torrent_not_found);
         }
-        spdlog::warn("Engine: trackers of {} not taken away: {}", id, e.what());
+        logger::warn("Engine: trackers of {} not taken away: {}", id, e.what());
         return make_error_code(errc::io_error);
     }
 
@@ -596,7 +611,7 @@ Result<void> SeekServeEngine::remove_trackers(const TorrentId& id,
     // the old resume data bring the trackers back, so there is something to
     // take away.
     if (removed > 0 || uri_changed) request_resume_data(handle, false, true);
-    spdlog::info("Engine: {} tracker(s) taken away from torrent {}", removed, id);
+    logger::info("Engine: {} tracker(s) taken away from torrent {}", removed, id);
     return {};
 }
 
@@ -666,10 +681,10 @@ Result<void> SeekServeEngine::fetch_ends_ahead(const TorrentId& id, FileIndex fi
                 }
             }
         } catch (const std::exception& e) {
-            spdlog::debug("Engine: no deadline for the subtitle of {}: {}", id, e.what());
+            logger::debug("Engine: no deadline for the subtitle of {}: {}", id, e.what());
         }
     }
-    spdlog::info("Engine: the start and the end of file {} of {} come ahead{}", fi, id,
+    logger::info("Engine: the start and the end of file {} of {} come ahead{}", fi, id,
                  urgent ? ", with a deadline" : "");
     return {};
 }
@@ -685,8 +700,15 @@ void SeekServeEngine::apply_ends_ahead(const TorrentId& id, lt::torrent_handle& 
         taps_->open(id, handle);
         handle.prioritize_pieces(wanted);
     } catch (const std::exception& e) {
-        spdlog::debug("Engine: no ends ahead for {}: {}", id, e.what());
+        logger::debug("Engine: no ends ahead for {}: {}", id, e.what());
     }
+}
+
+std::vector<PieceIndex> SeekServeEngine::ends_ahead_pieces(const TorrentId& id,
+                                                           FileIndex reader) const {
+    const auto ahead = ends_ahead_.find(id);
+    if (ahead == ends_ahead_.end() || ahead->second.file == reader) return {};
+    return ahead->second.pieces;
 }
 
 Result<void> SeekServeEngine::want_files(const TorrentId& id, FileIndex reader,
@@ -745,8 +767,14 @@ Result<void> SeekServeEngine::want_files(const TorrentId& id, FileIndex reader,
 
         // The priorities of the files. libtorrent works the pieces' out
         // again from them, which also takes back the low priority it leaves
-        // on a piece that lost its deadline.
-        auto result = catalog_.set_wanted_files(id, reader, background, handle);
+        // on a piece that lost its deadline. The ends of the next file stay
+        // ahead, until it is the reader's (app BUG-231).
+        std::vector<PieceIndex> ahead;
+        {
+            std::lock_guard lock(mu_);
+            ahead = ends_ahead_pieces(id, reader);
+        }
+        auto result = catalog_.set_wanted_files(id, reader, background, handle, ahead);
         if (!result) return result;
 
         // What the reader that left asked for and has not come yet goes too
@@ -758,19 +786,14 @@ Result<void> SeekServeEngine::want_files(const TorrentId& id, FileIndex reader,
         // wanted lose, libtorrent asks again.
         if (old_reader >= 0 && !keeps_reader && reader != old_reader &&
             cancel_requests(handle)) {
-            result = catalog_.set_wanted_files(id, reader, background, handle);
+            result = catalog_.set_wanted_files(id, reader, background, handle, ahead);
             if (!result) return result;
         }
-
-        // The ends of the next file stay ahead, until it is the reader's
-        // (app BUG-231).
         {
             std::lock_guard lock(mu_);
-            auto ahead = ends_ahead_.find(id);
-            if (ahead != ends_ahead_.end() && ahead->second.file == reader) {
-                ends_ahead_.erase(ahead);
-            } else {
-                apply_ends_ahead(id, handle);
+            auto of_reader = ends_ahead_.find(id);
+            if (of_reader != ends_ahead_.end() && of_reader->second.file == reader) {
+                ends_ahead_.erase(of_reader);
             }
         }
 
@@ -811,8 +834,9 @@ Result<void> SeekServeEngine::want_files(const TorrentId& id, FileIndex reader,
             // Build file path on disk
             auto file_info = catalog_.get_file(id, reader);
             if (!file_info) return file_info.error();
-            auto file_path = (std::filesystem::path(config_.session.save_path) /
-                              file_info.value().path).string();
+            const auto& save_path = config_.session.save_path;
+            const bool has_slash = save_path.empty() || save_path.back() == '/';
+            const auto file_path = save_path + (has_slash ? "" : "/") + file_info.value().path;
 
             state->pieces = std::make_shared<TorrentPieceReader>([handle](PieceIndex p) {
                 // libtorrent throws on a handle whose torrent went in between;
@@ -820,13 +844,23 @@ Result<void> SeekServeEngine::want_files(const TorrentId& id, FileIndex reader,
                 try {
                     handle.read_piece(lt::piece_index_t{p});
                 } catch (const std::exception& e) {
-                    spdlog::debug("Engine: no read of piece {}: {}", p, e.what());
+                    logger::debug("Engine: no read of piece {}: {}", p, e.what());
                 }
             });
             state->source = std::make_shared<ByteSource>(
                 handle, reader, file_path, *state->mapper, state->avail,
                 std::chrono::duration_cast<std::chrono::milliseconds>(config_.server.read_timeout),
-                state->pieces, config_.server.piece_cache_bytes);
+                state->pieces, config_.server.piece_cache_bytes,
+                // Pieces that came while the file was not wanted are in the
+                // part file: libtorrent says the file is wanted once it has
+                // moved them.
+                [handle, reader] {
+                    try {
+                        return handle.file_priority(lt::file_index_t{reader}) != lt::dont_download;
+                    } catch (const std::exception&) {
+                        return false;  // The torrent went: the stream ends with it.
+                    }
+                });
 
             state->scheduler = std::make_unique<StreamingScheduler>(
                 config_.scheduler, state->avail, *state->mapper);
@@ -849,7 +883,7 @@ Result<void> SeekServeEngine::want_files(const TorrentId& id, FileIndex reader,
             }
         }
     } catch (const std::exception& e) {
-        spdlog::debug("Engine: torrent {} went while its files were chosen: {}", id, e.what());
+        logger::debug("Engine: torrent {} went while its files were chosen: {}", id, e.what());
         return make_error_code(errc::torrent_not_found);
     }
 
@@ -932,7 +966,7 @@ std::string SeekServeEngine::get_status_json(const TorrentId& id) {
                 wanted_files_json(handle, files.value(), catalog_.wanted_files(id));
         } catch (const std::exception& e) {
             // The torrent went between two questions to libtorrent.
-            spdlog::debug("Engine: no file status for {}: {}", id, e.what());
+            logger::debug("Engine: no file status for {}: {}", id, e.what());
         }
     }
 
@@ -941,7 +975,7 @@ std::string SeekServeEngine::get_status_json(const TorrentId& id) {
     try {
         if (auto ti = handle.torrent_file()) status_json["piece_length"] = ti->piece_length();
     } catch (const std::exception& e) {
-        spdlog::debug("Engine: no piece length for {}: {}", id, e.what());
+        logger::debug("Engine: no piece length for {}: {}", id, e.what());
     }
 
     PieceIndex awaited = -1;
@@ -1037,7 +1071,7 @@ std::optional<WaitPieceStats> SeekServeEngine::piece_stats(const TorrentId& id,
         handle.get_download_queue(queue);
         return wait_piece_stats(piece, blocks, peers, queue);
     } catch (const std::exception& e) {
-        spdlog::debug("Engine: no awaited piece for {}: {}", id, e.what());
+        logger::debug("Engine: no awaited piece for {}: {}", id, e.what());
         return std::nullopt;
     }
 }
@@ -1055,9 +1089,9 @@ void SeekServeEngine::ask_first(const TorrentId& id, TorrentState& state,
         handle.set_piece_deadline(lt::piece_index_t{piece}, 0,
                                   lt::torrent_handle::ask_a_second_peer);
         ++state.wait_kicks;
-        spdlog::info("Engine: no block of piece {} of {} for a while: asked first", piece, id);
+        logger::info("Engine: no block of piece {} of {} for a while: asked first", piece, id);
     } catch (const std::exception& e) {
-        spdlog::debug("Engine: torrent {} went before its piece {} was asked first: {}", id,
+        logger::debug("Engine: torrent {} went before its piece {} was asked first: {}", id,
                       piece, e.what());
     }
 }
@@ -1074,6 +1108,7 @@ std::optional<WaitPieceStats> SeekServeEngine::awaited_piece_stats(
 }
 
 Result<std::uint16_t> SeekServeEngine::start_server(std::uint16_t port) {
+    std::lock_guard lifecycle(lifecycle_mu_);
     if (server_running_.load()) {
         return make_error_code(errc::server_already_running);
     }
@@ -1099,30 +1134,49 @@ Result<std::uint16_t> SeekServeEngine::start_server(std::uint16_t port) {
     api_server_ = std::make_unique<ControlApiServer>(
         ioc_, *sessions_, catalog_, *http_server_, *cache_, config_.auth_token);
 
-    api_server_->set_shutdown_callback([this]() {
-        stop_server();
-    });
+    api_server_->set_shutdown_callback([this]() { stop_from_control_api(); });
+    ControlApiServer::Commands commands;
+    commands.add = [this](const std::string& uri, const std::string& save_path) {
+        return add_torrent(uri, save_path);
+    };
+    commands.remove = [this](const TorrentId& id) { return remove_torrent(id, false); };
+    commands.select = [this](const TorrentId& id, FileIndex fi) { return select_file(id, fi); };
+    commands.pause = [this](const TorrentId& id) { return pause_torrent(id); };
+    commands.resume = [this](const TorrentId& id) { return resume_torrent(id); };
+    api_server_->set_commands(std::move(commands));
 
     // Start HTTP range server
     auto stream_result = http_server_->start(config_.server.stream_port);
-    if (!stream_result) return stream_result;
+    if (!stream_result) {
+        api_server_.reset();
+        http_server_.reset();
+        return stream_result;
+    }
 
     // Start control API server
     auto api_result = api_server_->start(port);
     if (!api_result) {
         http_server_->stop();
+        api_server_.reset();
+        http_server_.reset();
         return api_result;
     }
 
-    // Start io_context with work guard
-    work_guard_ = std::make_unique<work_guard_t>(ioc_.get_executor());
-    io_thread_ = std::thread([this]() { ioc_.run(); });
+    renew_streams();
+
+    // From the first request on the servers can be stopped.
+    server_running_.store(true);
 
     // Start scheduler tick timer
     start_tick_timer();
 
-    server_running_.store(true);
-    spdlog::info("Engine: servers started (stream:{}, api:{})",
+    // Start io_context with work guard. One that was stopped runs nothing
+    // until it is restarted.
+    ioc_.restart();
+    work_guard_ = std::make_unique<work_guard_t>(ioc_.get_executor());
+    io_thread_ = std::thread([this]() { ioc_.run(); });
+
+    logger::info("Engine: servers started (stream:{}, api:{})",
                  http_server_->port(), api_server_->port());
 
     return api_result.value();
@@ -1155,10 +1209,10 @@ void SeekServeEngine::on_listener_need(const ByteRange& range, const TorrentId& 
         // Asked again at each read of the passenger: said once a piece.
         if (pieces.front() == state->listener_need_logged) return;
         state->listener_need_logged = pieces.front();
-        spdlog::info("Engine: a passenger the film waits for: pieces {}-{} of {} asked ({} so far)",
+        logger::info("Engine: a passenger the film waits for: pieces {}-{} of {} asked ({} so far)",
                      pieces.front(), pieces.back(), id, state->listener_needs);
     } catch (const std::exception& ex) {
-        spdlog::debug("Engine: torrent {} went before a passenger's pieces were asked: {}", id,
+        logger::debug("Engine: torrent {} went before a passenger's pieces were asked: {}", id,
                       ex.what());
     }
 }
@@ -1173,11 +1227,11 @@ void SeekServeEngine::begin_startup_focus(TorrentState& state, lt::torrent_handl
                                          StartupFocus::Clock::now(), state.subtitles);
         if (wanted.empty()) return;
         handle.prioritize_pieces(wanted);
-        spdlog::info("Engine: start with priority from byte {} of file {}", offset,
+        logger::info("Engine: start with priority from byte {} of file {}", offset,
                      state.selected_file);
     } catch (const std::exception& e) {
         state.focus->end();
-        spdlog::debug("Engine: no start with priority: {}", e.what());
+        logger::debug("Engine: no start with priority: {}", e.what());
     }
 }
 
@@ -1188,14 +1242,14 @@ void SeekServeEngine::end_startup_focus(const TorrentId& id, TorrentState& state
     const auto wanted = catalog_.wanted_files(id);
     if (wanted.reader < 0 && wanted.background < 0) return;
     try {
-        auto result = catalog_.set_wanted_files(id, wanted.reader, wanted.background, handle);
+        auto result = catalog_.set_wanted_files(id, wanted.reader, wanted.background, handle,
+                                                ends_ahead_pieces(id, wanted.reader));
         if (!result) {
-            spdlog::warn("Engine: the priorities after the start of {}: {}", id,
+            logger::warn("Engine: the priorities after the start of {}: {}", id,
                          result.error().message());
         }
-        apply_ends_ahead(id, handle);
     } catch (const std::exception& e) {
-        spdlog::debug("Engine: torrent {} went at the end of its start: {}", id, e.what());
+        logger::debug("Engine: torrent {} went at the end of its start: {}", id, e.what());
     }
 }
 
@@ -1208,7 +1262,7 @@ void SeekServeEngine::stop_and_drain(HttpRangeServer& server) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     if (server.active_connections() > 0) {
-        spdlog::warn("Engine: {} stream connection(s) still ending", server.active_connections());
+        logger::warn("Engine: {} stream connection(s) still ending", server.active_connections());
     }
 }
 
@@ -1227,6 +1281,19 @@ void SeekServeEngine::update_shares(const TorrentId& id, FileIndex fi,
             share.server->remove_byte_source(share_id, 0);
         }
     }
+}
+
+// `path` with every link, "." and ".." resolved; empty with the errno in
+// `error` when there is nothing there or it cannot be followed.
+static std::string resolved_path(const std::string& path, int& error) {
+    char* found = ::realpath(path.c_str(), nullptr);
+    if (found == nullptr) {
+        error = errno;
+        return {};
+    }
+    std::string out(found);
+    std::free(found);
+    return out;
 }
 
 // Two real addresses: never every network of the device, nor any client.
@@ -1277,7 +1344,7 @@ Result<SeekServeEngine::Share> SeekServeEngine::start_share(std::shared_ptr<Stre
 
     Share share{share_id, server->stream_url(share_id, 0)};
     shares_[share_id] = ShareState{std::move(server), torrent, fi, std::move(subtitles), std::move(rebuilt)};
-    spdlog::info("Engine: share opened on {} for one client", bind_address);
+    logger::info("Engine: share opened on {} for one client", bind_address);
     return share;
 }
 
@@ -1313,37 +1380,37 @@ Result<SeekServeEngine::Share> SeekServeEngine::open_file_share(const std::strin
                                                                 const std::string& bind_address,
                                                                 const std::string& peer_address,
                                                                 std::shared_ptr<const SubtitleTrack> subtitles) {
-    namespace fs = std::filesystem;
     if (!are_share_addresses(bind_address, peer_address)) {
         return make_error_code(errc::invalid_argument);
     }
 
     // Only a file inside the save path, once every link and ".." of both
     // paths is resolved.
-    fs::path given(file_path);
-    if (!given.is_absolute()) return make_error_code(errc::invalid_argument);
-    std::error_code ec;
-    auto file = fs::canonical(given, ec);
-    if (ec) {
-        return make_error_code(ec == std::errc::no_such_file_or_directory
-                                   ? errc::file_not_found : errc::invalid_argument);
+    if (file_path.empty() || file_path.front() != '/') {
+        return make_error_code(errc::invalid_argument);
     }
-    auto root = fs::canonical(config_.session.save_path, ec);
-    if (ec) return make_error_code(errc::invalid_argument);
-    auto inside = file.lexically_relative(root);
-    if (inside.empty() || *inside.begin() == ".." || inside == ".") {
-        spdlog::warn("Engine: a file share outside the save path was refused");
+    int error = 0;
+    const auto file = resolved_path(file_path, error);
+    if (file.empty()) {
+        return make_error_code(error == ENOENT ? errc::file_not_found : errc::invalid_argument);
+    }
+    auto root = resolved_path(config_.session.save_path, error);
+    if (root.empty()) return make_error_code(errc::invalid_argument);
+    // Below the folder, not only a name that starts like it.
+    if (root.back() != '/') root += '/';
+    if (file.size() <= root.size() || file.compare(0, root.size(), root) != 0) {
+        logger::warn("Engine: a file share outside the save path was refused");
         return make_error_code(errc::invalid_argument);
     }
 
     // Opened by its resolved path, which FileSource then holds: no link in
     // between, and the file read is the file checked here.
-    auto source = FileSource::open(file.string());
+    auto source = FileSource::open(file);
     if (!source) return source.error();
 
     std::lock_guard shares_lock(shares_mu_);
     if (!server_running_.load()) return make_error_code(errc::session_not_started);
-    return start_share(source.value(), file.string(), bind_address, peer_address, {}, -1,
+    return start_share(source.value(), file, bind_address, peer_address, {}, -1,
                        std::move(subtitles));
 }
 
@@ -1362,7 +1429,7 @@ Result<void> SeekServeEngine::close_share(const std::string& share_id) {
         shares_.erase(it);
     }
     stop_and_drain(*server);
-    spdlog::info("Engine: share closed");
+    logger::info("Engine: share closed");
     return {};
 }
 
@@ -1383,7 +1450,39 @@ Result<SeekServeEngine::ShareSubtitles> SeekServeEngine::share_subtitles(const s
     return ShareSubtitles{rebuilt->state(), rebuilt->reason()};
 }
 
+void SeekServeEngine::renew_streams() {
+    std::vector<TorrentId> ids;
+    {
+        std::lock_guard lock(mu_);
+        for (const auto& [id, state] : states_) ids.push_back(id);
+    }
+    for (const auto& id : ids) {
+        const auto wanted = catalog_.wanted_files(id);
+        if (wanted.reader < 0) continue;
+        if (auto result = want_files(id, wanted.reader, wanted.background, /*new_reader=*/true);
+            !result) {
+            logger::warn("Engine: no stream for file {} of {}: {}", wanted.reader, id,
+                         result.error().message());
+        }
+    }
+}
+
 void SeekServeEngine::stop_server() {
+    std::lock_guard lifecycle(lifecycle_mu_);
+    stop_servers();
+}
+
+void SeekServeEngine::stop_from_control_api() {
+    // Who is stopping the servers already waits for this thread.
+    std::unique_lock lifecycle(lifecycle_mu_, std::defer_lock);
+    while (!lifecycle.try_lock()) {
+        if (!server_running_.load()) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    stop_servers();
+}
+
+void SeekServeEngine::stop_servers() {
     if (!server_running_.exchange(false)) return;
 
     std::vector<std::shared_ptr<HttpRangeServer>> shares;
@@ -1418,17 +1517,24 @@ void SeekServeEngine::stop_server() {
         io_thread_.join();
     }
 
-    // Only now: on_tick runs on the io thread and re-arms the timer, and a
-    // completion already queued ignores cancel().
+    // A connection the io thread was taking when the servers stopped.
+    if (http_server_) stop_and_drain(*http_server_);
+    for (auto& share : shares) stop_and_drain(*share);
+
+    // What is still queued runs now, with nothing left to do, and not after
+    // the next start: a tick would go on beside the new timer's.
+    tick_timer_->cancel();
+    ioc_.restart();
+    ioc_.poll();
     tick_timer_.reset();
 
-    spdlog::info("Engine: servers stopped");
+    logger::info("Engine: servers stopped");
 }
 
 void SeekServeEngine::set_upload_gear(UploadGear gear) {
     sessions_->set_upload_gear(gear);
     upload_gear_ = static_cast<int>(gear);
-    spdlog::info("Engine: upload gear {}", static_cast<int>(gear));
+    logger::info("Engine: upload gear {}", static_cast<int>(gear));
 }
 
 void SeekServeEngine::set_proxy(const ProxyConfig& proxy) {
@@ -1447,7 +1553,7 @@ void SeekServeEngine::start_tick_timer() {
 }
 
 void SeekServeEngine::on_tick(const boost::system::error_code& ec) {
-    if (ec) return;
+    if (ec || !server_running_.load()) return;
 
     {
         std::lock_guard lock(mu_);
@@ -1547,7 +1653,7 @@ void SeekServeEngine::give_wanted_pieces(const TorrentId& id) {
         }
         book->set_wanted(std::move(wanted));
     } catch (const std::exception& e) {
-        spdlog::debug("Engine: no wanted pieces for the peer share: {}", e.what());
+        logger::debug("Engine: no wanted pieces for the peer share: {}", e.what());
     }
 }
 
@@ -1574,7 +1680,7 @@ void SeekServeEngine::request_resume_data(const lt::torrent_handle& handle, bool
         handle.save_resume_data(flags);
     } catch (const std::exception& e) {
         // The torrent left the session meanwhile: no alert will come.
-        spdlog::debug("Engine: no resume data: {}", e.what());
+        logger::debug("Engine: no resume data: {}", e.what());
         resume_data_answered();
     }
 }
@@ -1602,7 +1708,7 @@ void SeekServeEngine::flush_resume_data() {
     bool done = resume_cv_.wait_for(lock, config_.session.resume_flush_timeout,
                                     [this] { return resume_pending_ == 0; });
     if (!done) {
-        spdlog::warn("Engine: {} resume data request(s) unanswered at shutdown", resume_pending_);
+        logger::warn("Engine: {} resume data request(s) unanswered at shutdown", resume_pending_);
     }
 }
 

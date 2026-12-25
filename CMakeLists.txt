@@ -1,17 +1,37 @@
 cmake_minimum_required(VERSION 3.21)
+
+# --- Options ---
+option(SEEKSERVE_ENABLE_WEBTORRENT "Build libtorrent with WebTorrent (WebRTC), on OpenSSL" OFF)
+option(SEEKSERVE_BUILD_TESTS "Build tests" ON)
+option(SEEKSERVE_BUILD_DEMO "Build demo CLI" ON)
+option(SEEKSERVE_BUILD_CAPI "Build C API library" ON)
+option(SEEKSERVE_SLIM "Leave out what the engine does not use, build for size (cmake/slim.cmake)" OFF)
+option(SEEKSERVE_CAPI_STATIC "Build C API as static library (for iOS XCFramework)" OFF)
+
+# --- What vcpkg brings, for these options (the features of vcpkg.json) ---
+# Before project(), where vcpkg reads them.
+set(VCPKG_MANIFEST_NO_DEFAULT_FEATURES ON)
+if(SEEKSERVE_ENABLE_WEBTORRENT)
+    # libdatachannel is written for OpenSSL.
+    set(VCPKG_MANIFEST_FEATURES webtorrent)
+else()
+    set(VCPKG_MANIFEST_FEATURES tls)
+endif()
+if(SEEKSERVE_SLIM)
+    list(APPEND VCPKG_MANIFEST_FEATURES small-sqlite)
+else()
+    list(APPEND VCPKG_MANIFEST_FEATURES sqlite)
+endif()
+if(SEEKSERVE_BUILD_TESTS)
+    list(APPEND VCPKG_MANIFEST_FEATURES tests)
+endif()
+
 project(SeekServe VERSION 0.5.6 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-
-# --- Options ---
-option(SEEKSERVE_ENABLE_WEBTORRENT "Build libtorrent with WebTorrent (WebRTC)" ON)
-option(SEEKSERVE_BUILD_TESTS "Build tests" ON)
-option(SEEKSERVE_BUILD_DEMO "Build demo CLI" ON)
-option(SEEKSERVE_BUILD_CAPI "Build C API library" ON)
-option(SEEKSERVE_CAPI_STATIC "Build C API as static library (for iOS XCFramework)" OFF)
 
 # --- libtorrent (submodule) ---
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -46,12 +66,15 @@ foreach(patch IN LISTS SEEKSERVE_LIBTORRENT_PATCHES)
     endif()
 endforeach()
 
+if(SEEKSERVE_SLIM)
+    include(cmake/slim.cmake)
+endif()
+
 add_subdirectory(extern/libtorrent EXCLUDE_FROM_ALL)
 
 # --- vcpkg-managed dependencies ---
 find_package(Boost REQUIRED COMPONENTS system)
 find_package(nlohmann_json CONFIG REQUIRED)
-find_package(spdlog CONFIG REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 
 # --- Subdirectories ---

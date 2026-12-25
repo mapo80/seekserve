@@ -24,6 +24,19 @@
       }
     },
     {
+      "name": "slim",
+      "inherits": "default",
+      "displayName": "Debug, the slim library with its tests",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "SEEKSERVE_SLIM": "ON",
+        "SEEKSERVE_ENABLE_WEBTORRENT": "OFF",
+        "SEEKSERVE_BUILD_TESTS": "ON",
+        "SEEKSERVE_BUILD_DEMO": "ON",
+        "SEEKSERVE_BUILD_CAPI": "ON"
+      }
+    },
+    {
       "name": "release",
       "inherits": "default",
       "displayName": "Release",
@@ -71,6 +84,10 @@
     {
       "name": "debug",
       "configurePreset": "debug"
+    },
+    {
+      "name": "slim",
+      "configurePreset": "slim"
     },
     {
       "name": "release",

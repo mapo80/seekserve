@@ -1,9 +1,13 @@
 #include "seekserve/byte_source.hpp"
 
 #include <algorithm>
-#include <fstream>
+#include <cerrno>
+#include <thread>
 
-#include <spdlog/spdlog.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+#include "seekserve/logger.hpp"
 
 namespace seekserve {
 
@@ -30,7 +34,8 @@ ByteSource::ByteSource(lt::torrent_handle handle,
                        PieceAvailabilityIndex& avail,
                        std::chrono::milliseconds read_timeout,
                        std::shared_ptr<PieceReader> pieces,
-                       std::int64_t piece_cache_bytes)
+                       std::int64_t piece_cache_bytes,
+                       std::function<bool()> file_in_place)
     : handle_(std::move(handle))
     , file_idx_(file_idx)
     , file_path_(file_path)
@@ -39,6 +44,8 @@ ByteSource::ByteSource(lt::torrent_handle handle,
     , timeout_(read_timeout)
     , file_size_(mapper.file_size())
     , pieces_(std::move(pieces))
+    , file_in_place_(std::move(file_in_place))
+    , in_place_(!file_in_place_)
     , cache_(piece_cache_bytes)
 {
     first_piece_ = mapper_.first_piece();
@@ -124,6 +131,11 @@ Result<std::vector<std::uint8_t>> ByteSource::read_by_piece(std::int64_t offset,
             on_disk = i < on_disk_at_start_.size() && on_disk_at_start_[i];
         }
         if (on_disk) {
+            if (!wait_for_file(wait)) {
+                return make_error_code(cancelled_.load(std::memory_order_acquire)
+                                           ? errc::cancelled
+                                           : errc::timeout_waiting_for_piece);
+            }
             auto bytes = read_from_disk(pos, n);
             if (!bytes.ok()) return bytes.error();
             out.insert(out.end(), bytes.value().begin(), bytes.value().end());
@@ -140,6 +152,22 @@ Result<std::vector<std::uint8_t>> ByteSource::read_by_piece(std::int64_t offset,
         pos += n;
     }
     return out;
+}
+
+bool ByteSource::wait_for_file(std::chrono::milliseconds wait) {
+    if (in_place_.load(std::memory_order_acquire)) return true;
+    constexpr std::chrono::milliseconds kAskAgain{10};
+    const auto until = std::chrono::steady_clock::now() + wait;
+    while (!cancelled_.load(std::memory_order_acquire)) {
+        if (file_in_place_()) {
+            in_place_.store(true, std::memory_order_release);
+            return true;
+        }
+        const auto left = until - std::chrono::steady_clock::now();
+        if (left <= std::chrono::steady_clock::duration::zero()) return false;
+        std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(left, kAskAgain));
+    }
+    return false;
 }
 
 Result<PieceBuffer> ByteSource::piece_bytes(PieceIndex piece, std::chrono::milliseconds wait) {
@@ -165,22 +193,24 @@ Result<PieceBuffer> ByteSource::piece_bytes(PieceIndex piece, std::chrono::milli
 }
 
 Result<std::vector<std::uint8_t>> ByteSource::read_from_disk(std::int64_t offset, std::int64_t len) {
-    std::ifstream file(file_path_, std::ios::binary);
-    if (!file) {
-        spdlog::error("ByteSource: failed to open file '{}'", file_path_);
-        return make_error_code(errc::io_error);
-    }
-
-    file.seekg(offset);
-    if (!file) {
+    const int fd = ::open(file_path_.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        logger::error("ByteSource: failed to open file '{}'", file_path_);
         return make_error_code(errc::io_error);
     }
 
     ++disk_reads_;
-    std::vector<std::uint8_t> buf(len);
-    file.read(reinterpret_cast<char*>(buf.data()), len);
-    auto bytes_read = file.gcount();
-    buf.resize(static_cast<std::size_t>(bytes_read));
+    std::vector<std::uint8_t> buf(static_cast<std::size_t>(len));
+    std::size_t done = 0;
+    while (done < buf.size()) {
+        const auto n = ::pread(fd, buf.data() + done, buf.size() - done,
+                               static_cast<off_t>(offset) + static_cast<off_t>(done));
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;  // the end of the file, or a read that failed: what is there
+        done += static_cast<std::size_t>(n);
+    }
+    ::close(fd);
+    buf.resize(done);
 
     return buf;
 }

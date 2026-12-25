@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+### Changed — The Android library holds only what the engine uses
+
+- **3.36 MB on arm64, from 15.9**: `SEEKSERVE_SLIM`, on in `scripts/build-android.sh`. BoringSSL in place of OpenSSL on
+  every platform. The same bytes from any machine, but for the build id. See the README.
+
+### Changed — libtorrent at 25 December 2026
+
+- **libtorrent from `f842b09db` to `59b9c607b`** of `RC_2_1`: twenty commits, security fixes and fixes of connections
+  through a proxy among them. Update for them. No default changed. `patches/libtorrent/0004` also leaves out a new
+  question about the HTTP proxy.
+
+### Fixed
+
+- **The start and the end of the next file could be forgotten**: libtorrent gave the pieces their files' priorities when
+  the disk had answered, over what was asked in between (`patches/libtorrent/0005`). The same kept the priorities of the
+  start of a stream from being taken back.
+- **The servers start again after a stop**, with the streams of the files selected before. The ports were open and
+  nobody answered.
+- **A file selected before `ss_start_server` is served.** It answered 404.
+- **The engine can be destroyed while the control API answers.** A connection's thread could outlive what it used, a
+  crash.
+- **The control API refuses a body it cannot use** (`[]`, a `uri` that is no string) with a 400. It ended the process.
+- **The control API goes through the engine**: a torrent added there is saved and one removed is forgotten, a file
+  selected there has its stream.
+- **The resume data of a torrent just added are kept**: they could come before the torrent's row in the database and
+  were dropped, and a torrent closed soon after came back from its URI alone.
+- **`max_storage_bytes` is applied** to the index of the offline cache. It counts what is downloaded and deletes no file.
+
 ## 0.5.6 - 2026-12-22
 
 ### Changed — libtorrent brought up to date

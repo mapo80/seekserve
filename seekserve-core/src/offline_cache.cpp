@@ -1,7 +1,7 @@
 #include "seekserve/offline_cache.hpp"
 
 #include <sqlite3.h>
-#include <spdlog/spdlog.h>
+#include "seekserve/logger.hpp"
 
 namespace seekserve {
 
@@ -21,7 +21,7 @@ OfflineCacheManager::~OfflineCacheManager() {
 void OfflineCacheManager::init_db() {
     int rc = sqlite3_open(config_.db_path.c_str(), &db_);
     if (rc != SQLITE_OK) {
-        spdlog::error("OfflineCacheManager: failed to open db '{}': {}",
+        logger::error("OfflineCacheManager: failed to open db '{}': {}",
                       config_.db_path, sqlite3_errmsg(db_));
         return;
     }
@@ -45,7 +45,7 @@ void OfflineCacheManager::init_db() {
     char* err = nullptr;
     rc = sqlite3_exec(db_, sql, nullptr, nullptr, &err);
     if (rc != SQLITE_OK) {
-        spdlog::error("OfflineCacheManager: failed to create table: {}", err ? err : "unknown");
+        logger::error("OfflineCacheManager: failed to create table: {}", err ? err : "unknown");
         sqlite3_free(err);
     }
 
@@ -60,7 +60,7 @@ void OfflineCacheManager::init_db() {
     err = nullptr;
     rc = sqlite3_exec(db_, torrents_sql, nullptr, nullptr, &err);
     if (rc != SQLITE_OK) {
-        spdlog::error("OfflineCacheManager: failed to create torrents table: {}", err ? err : "unknown");
+        logger::error("OfflineCacheManager: failed to create torrents table: {}", err ? err : "unknown");
         sqlite3_free(err);
     }
 
@@ -80,7 +80,7 @@ void OfflineCacheManager::init_db() {
         rc = sqlite3_exec(db_, "ALTER TABLE torrents ADD COLUMN resume_data BLOB;",
                           nullptr, nullptr, &err);
         if (rc != SQLITE_OK) {
-            spdlog::error("OfflineCacheManager: failed to add resume_data: {}", err ? err : "unknown");
+            logger::error("OfflineCacheManager: failed to add resume_data: {}", err ? err : "unknown");
             sqlite3_free(err);
         }
     }
@@ -103,7 +103,7 @@ void OfflineCacheManager::on_torrent_added(const TorrentId& id, const std::vecto
 
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        spdlog::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
+        logger::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
         return;
     }
 
@@ -118,7 +118,7 @@ void OfflineCacheManager::on_torrent_added(const TorrentId& id, const std::vecto
         sqlite3_bind_int64(stmt, 6, now);
 
         if (sqlite3_step(stmt) != SQLITE_DONE) {
-            spdlog::warn("OfflineCacheManager: insert failed for {}/{}: {}",
+            logger::warn("OfflineCacheManager: insert failed for {}/{}: {}",
                          id, f.index, sqlite3_errmsg(db_));
         }
     }
@@ -137,7 +137,7 @@ void OfflineCacheManager::on_progress_update(const TorrentId& id, FileIndex fi, 
 
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        spdlog::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
+        logger::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
         return;
     }
 
@@ -161,7 +161,7 @@ void OfflineCacheManager::on_file_completed(const TorrentId& id, FileIndex fi) {
 
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        spdlog::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
+        logger::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
         return;
     }
 
@@ -171,7 +171,7 @@ void OfflineCacheManager::on_file_completed(const TorrentId& id, FileIndex fi) {
 
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
-    spdlog::info("OfflineCacheManager: file {}/{} marked offline-ready", id, fi);
+    logger::info("OfflineCacheManager: file {}/{} marked offline-ready", id, fi);
 }
 
 void OfflineCacheManager::on_access(const TorrentId& id, FileIndex fi) {
@@ -255,8 +255,9 @@ void OfflineCacheManager::enforce_quota() {
     std::lock_guard lock(mu_);
     if (!db_ || config_.max_storage_bytes <= 0) return;
 
+    // What has been downloaded: most files of a pack never are.
     const char* total_sql = R"(
-        SELECT COALESCE(SUM(file_size), 0) FROM cache_entries;
+        SELECT COALESCE(SUM(CAST(file_size * progress AS INTEGER)), 0) FROM cache_entries;
     )";
 
     sqlite3_stmt* stmt = nullptr;
@@ -272,8 +273,8 @@ void OfflineCacheManager::enforce_quota() {
 
     // Evict LRU entries until under quota
     const char* lru_sql = R"(
-        SELECT torrent_id, file_index, file_size FROM cache_entries
-        ORDER BY last_access ASC;
+        SELECT torrent_id, file_index, CAST(file_size * progress AS INTEGER) FROM cache_entries
+        WHERE progress > 0 ORDER BY last_access ASC;
     )";
 
     if (sqlite3_prepare_v2(db_, lru_sql, -1, &stmt, nullptr) != SQLITE_OK) return;
@@ -299,7 +300,7 @@ void OfflineCacheManager::enforce_quota() {
         sqlite3_bind_text(stmt, 1, tid.c_str(), static_cast<int>(tid.size()), SQLITE_TRANSIENT);
         sqlite3_bind_int(stmt, 2, fi);
         sqlite3_step(stmt);
-        spdlog::info("OfflineCacheManager: evicted {}/{} (LRU)", tid, fi);
+        logger::info("OfflineCacheManager: evicted {}/{} (LRU)", tid, fi);
     }
     sqlite3_finalize(stmt);
 }
@@ -320,7 +321,7 @@ void OfflineCacheManager::save_torrent_uri(const TorrentId& id, const std::strin
 
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        spdlog::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
+        logger::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
         return;
     }
 
@@ -344,7 +345,7 @@ void OfflineCacheManager::update_torrent_uri(const TorrentId& id, const std::str
 
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        spdlog::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
+        logger::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
         return;
     }
 
@@ -352,7 +353,7 @@ void OfflineCacheManager::update_torrent_uri(const TorrentId& id, const std::str
     sqlite3_bind_text(stmt, 2, id.c_str(), static_cast<int>(id.size()), SQLITE_TRANSIENT);
 
     if (sqlite3_step(stmt) != SQLITE_DONE) {
-        spdlog::error("OfflineCacheManager: URI of {} not updated: {}", id, sqlite3_errmsg(db_));
+        logger::error("OfflineCacheManager: URI of {} not updated: {}", id, sqlite3_errmsg(db_));
     }
     sqlite3_finalize(stmt);
 }
@@ -408,7 +409,7 @@ void OfflineCacheManager::save_resume_data(const TorrentId& id, const std::vecto
 
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        spdlog::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
+        logger::error("OfflineCacheManager: prepare failed: {}", sqlite3_errmsg(db_));
         return;
     }
 
@@ -416,7 +417,7 @@ void OfflineCacheManager::save_resume_data(const TorrentId& id, const std::vecto
     sqlite3_bind_text(stmt, 2, id.c_str(), static_cast<int>(id.size()), SQLITE_TRANSIENT);
 
     if (sqlite3_step(stmt) != SQLITE_DONE) {
-        spdlog::error("OfflineCacheManager: resume data not saved: {}", sqlite3_errmsg(db_));
+        logger::error("OfflineCacheManager: resume data not saved: {}", sqlite3_errmsg(db_));
     }
     sqlite3_finalize(stmt);
 }

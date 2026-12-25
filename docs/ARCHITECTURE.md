@@ -42,9 +42,9 @@ SeekServeEngine (facade)
 | libdatachannel | Submodule of libtorrent | WebRTC data channels for WebTorrent |
 | Boost (individual) | vcpkg | Asio, Beast, utility libs |
 | SQLite3 | vcpkg | Offline cache database |
-| spdlog | vcpkg | Logging |
 | nlohmann_json | vcpkg | JSON serialization |
-| OpenSSL | vcpkg (cross-compile) / Homebrew (macOS) | TLS for WebTorrent/libdatachannel |
+| BoringSSL | `vcpkg-ports/` | TLS and hashes for libtorrent |
+| OpenSSL | vcpkg | In place of BoringSSL, only with WebTorrent |
 
 ## Thread Model
 

@@ -2,7 +2,7 @@
 
 #include <libtorrent/file_storage.hpp>
 
-#include <spdlog/spdlog.h>
+#include "seekserve/logger.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -86,7 +86,7 @@ void MetadataCatalog::on_metadata_received(const TorrentId& id,
         entry.files.push_back(std::move(fi));
     }
 
-    spdlog::info("MetadataCatalog: registered {} files for torrent {}",
+    logger::info("MetadataCatalog: registered {} files for torrent {}",
                  entry.files.size(), id);
 
     catalog_[id] = std::move(entry);
@@ -130,7 +130,8 @@ Result<void> MetadataCatalog::select_file(const TorrentId& id, FileIndex fi,
 
 Result<void> MetadataCatalog::set_wanted_files(const TorrentId& id, FileIndex reader,
                                                FileIndex background,
-                                               lt::torrent_handle& handle) {
+                                               lt::torrent_handle& handle,
+                                               const std::vector<PieceIndex>& first) {
     std::lock_guard lock(mu_);
     auto it = catalog_.find(id);
     if (it == catalog_.end()) {
@@ -146,10 +147,13 @@ Result<void> MetadataCatalog::set_wanted_files(const TorrentId& id, FileIndex re
     if (background == reader) background = -1;
 
     if (before_wanting_) before_wanting_(id, handle);
-    handle.prioritize_files(wanted_file_priorities(entry.files, reader, background));
+    std::vector<lt::piece_index_t> first_pieces;
+    first_pieces.reserve(first.size());
+    for (const auto p : first) first_pieces.push_back(lt::piece_index_t{p});
+    handle.prioritize_files(wanted_file_priorities(entry.files, reader, background), first_pieces);
     entry.wanted = WantedFiles{reader, background};
 
-    spdlog::info("MetadataCatalog: torrent {} wants file {} for a reader and file {} behind it",
+    logger::info("MetadataCatalog: torrent {} wants file {} for a reader and file {} behind it",
                  id, reader, background);
 
     return Result<void>{};

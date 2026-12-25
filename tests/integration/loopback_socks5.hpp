@@ -11,6 +11,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -165,11 +166,18 @@ private:
                 auto n = ::recv(p[i].fd, buf, sizeof(buf), 0);
                 if (n <= 0 || !send_all(p[1 - i].fd, buf, static_cast<std::size_t>(n))) return;
                 const int limit = i == 1 ? limit_from(port) : 0;
-                if (limit > 0) {
-                    std::this_thread::sleep_for(
-                        std::chrono::microseconds(1'000'000LL * n / limit));
-                }
+                if (limit > 0) pause(std::chrono::microseconds(1'000'000LL * n / limit));
             }
+        }
+    }
+
+    // At one byte a second a buffer is worth minutes: not slept through in
+    // one go, or the end of the test waits for them.
+    void pause(std::chrono::steady_clock::duration how_long) {
+        const auto until = std::chrono::steady_clock::now() + how_long;
+        while (!stopping_ && std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(
+                until - std::chrono::steady_clock::now(), std::chrono::milliseconds(50)));
         }
     }
 

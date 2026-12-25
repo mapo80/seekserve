@@ -19,5 +19,4 @@ target_link_libraries(seekserve-serve
         seekserve-core
         Boost::system
         nlohmann_json::nlohmann_json
-        spdlog::spdlog
 )

@@ -87,6 +87,11 @@ protected:
         config.session.proxy.port = proxy_port;
         config.session.share_when_finished = share_when_finished;
         config.session.peer_share_interval = std::chrono::seconds(1);
+        // The seeder is let go when a file is whole, and taken back for the
+        // next after this: a minute by default. (In the first second of a
+        // session libtorrent takes it back at once, so on a fast computer
+        // these tests passed without.)
+        config.session.min_reconnect_time = std::chrono::seconds(1);
         config.cache.db_path = (dir_ / "cache.db").string();
         return config;
     }

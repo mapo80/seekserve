@@ -67,15 +67,15 @@ cd "$SCRIPT_DIR"
 
 # --- 4. WebTorrent deps (libdatachannel) ---
 echo ""
-echo "[4/6] Checking WebTorrent dependencies..."
-WEBTORRENT="OFF"
-if [ -f "extern/libtorrent/deps/libdatachannel/CMakeLists.txt" ]; then
-    echo "  libdatachannel found. WebTorrent: ON"
-    WEBTORRENT="ON"
-else
-    echo "  libdatachannel NOT found. WebTorrent: OFF"
-    echo "  Nested submodule init may have failed. Try:"
+echo "[4/6] WebTorrent..."
+# Off unless asked: it goes around the SOCKS5 proxy, and takes OpenSSL in the
+# place of BoringSSL.
+WEBTORRENT="${SEEKSERVE_ENABLE_WEBTORRENT:-OFF}"
+echo "  WebTorrent: $WEBTORRENT"
+if [ "$WEBTORRENT" = "ON" ] && [ ! -f "extern/libtorrent/deps/libdatachannel/CMakeLists.txt" ]; then
+    echo "  ERROR: libdatachannel NOT found. Nested submodule init may have failed. Try:"
     echo "    cd extern/libtorrent && git submodule update --init --recursive"
+    exit 1
 fi
 
 # --- 5. CMake configure ---
