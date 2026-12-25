@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.7 - 2026-12-25
 
 ### Changed — The Android library holds only what the engine uses
 
