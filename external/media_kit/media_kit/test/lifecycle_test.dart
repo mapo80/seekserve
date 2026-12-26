@@ -275,6 +275,47 @@ void main() {
     expect(File(fileArgument()).existsSync(), isFalse);
   });
 
+  test(
+      'reselecting the auto-picked sid keeps the current subtitle until the next cue',
+      () async {
+    final player =
+        NativePlayer(configuration: const PlayerConfiguration(async: false));
+    addTearDown(() => player.dispose());
+    await player.waitForPlayerInitialization;
+    expect(player.state.track.subtitle.id, 'auto');
+    final before = count('subtitle_reads');
+    final released = count('subtitle_frees');
+    const cue = ['Night falls.', ''];
+    player.state = player.state.copyWith(subtitle: cue);
+    final emitted = <List<String>>[];
+    final listener = player.stream.subtitle.listen(emitted.add);
+    addTearDown(listener.cancel);
+    await player.setSubtitleTrack(const SubtitleTrack('1', 'English', 'eng'));
+    await Future<void>.delayed(Duration.zero);
+    expect(player.state.subtitle, cue);
+    expect(player.state.track.subtitle.id, '1');
+    expect(emitted, isEmpty);
+    expect(count('subtitle_reads') - before, 1);
+    expect(count('subtitle_frees') - released, 1);
+  });
+
+  test('a different track clears old text and an empty cue needs no sid query',
+      () async {
+    final player =
+        NativePlayer(configuration: const PlayerConfiguration(async: false));
+    addTearDown(() => player.dispose());
+    await player.waitForPlayerInitialization;
+    final before = count('subtitle_reads');
+    await player.setSubtitleTrack(const SubtitleTrack('1', 'English', 'eng'));
+    expect(count('subtitle_reads'), before);
+    player.state = player.state.copyWith(subtitle: const ['Old cue', '']);
+    await player.setSubtitleTrack(const SubtitleTrack('2', 'Italian', 'ita'));
+    expect(player.state.subtitle, const PlayerState().subtitle);
+    player.state = player.state.copyWith(subtitle: const ['Another cue', '']);
+    await player.setSubtitleTrack(SubtitleTrack.no());
+    expect(player.state.subtitle, const PlayerState().subtitle);
+  });
+
   test('subtitle temp files disappear without accumulating path locks',
       () async {
     final before = persistentFileKeys();

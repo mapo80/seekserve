@@ -1121,12 +1121,20 @@ class NativePlayer extends PlatformPlayer {
       await waitForPlayerInitialization;
       await waitForVideoControllerInitializationIfAttached;
 
-      // Reset existing Player.state.subtitle & Player.stream.subtitle.
-      state = state.copyWith(
-        subtitle: const PlayerState().subtitle,
-      );
-      if (!subtitleController.isClosed) {
-        subtitleController.add(state.subtitle);
+      // mpv can already be displaying an auto-selected track while Dart
+      // still reports "auto". Selecting that same sid does not emit another
+      // sub-text event. Clearing the cue would hide it until the next line.
+      final keepCue = !track.uri &&
+          !track.data &&
+          track.id != 'no' &&
+          track.id != 'auto' &&
+          state.subtitle.any((line) => line.isNotEmpty) &&
+          await getProperty('sid', waitForInitialization: false) == track.id;
+      if (!keepCue) {
+        state = state.copyWith(subtitle: const PlayerState().subtitle);
+        if (!subtitleController.isClosed) {
+          subtitleController.add(state.subtitle);
+        }
       }
 
       if (track.uri || track.data) {

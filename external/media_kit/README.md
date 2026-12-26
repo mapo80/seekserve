@@ -63,6 +63,10 @@ export TMPDIR="$PWD/build/media-tests/tmp/"
 
 [Lifecycle tests](media_kit/test/lifecycle_test.dart) compile an instrumented C implementation of the mpv functions exercised by the tests. They check ownership, errors, message ordering, duplicate URLs and shutdown. [Texture tests](media_kit_video/test/texture_test.dart) cover the surface and playback lifecycle. Use the [Android lab](../../tests/android_visible/README.md) to measure real rendering, native playback and descriptor counts.
 
+### Preserve a visible subtitle
+
+mpv can pick an embedded track while the Dart selection still says `auto`. Selecting it again does not guarantee another `sub-text` event. Clearing the active line in that case hid a long cue for its entire remaining duration. When an embedded track is requested with nonempty text, the fork checks the current native `sid` before clearing the line. An empty cue needs no extra property read. Selecting Off or another track still removes stale text. The [Dart tests](media_kit/test/lifecycle_test.dart) count native reads and releases. The [Android subtitle check](../../tests/android_visible/README.md#check-the-displayed-subtitle-size) reselects an automatically chosen track and measures the composed text after changing its size.
+
 ### Dart overhead
 
 On the development Mac, a local AOT microbenchmark compared the initial native fork with its per-player event and media changes. Each variant ran five processes with six batches per process. The first batch in each process was discarded. These measurements cover the C test double, Dart conversion and stream delivery. The host was also doing build work. **There is no video decode or network traffic in this test.**

@@ -75,7 +75,17 @@ event *mpv_wait_event(player *p,double timeout) {
     p->initial=0;
     return &ready;
 }
-char *mpv_get_property_string(player *p,const char *k) { return NULL; }
+// Auto-selection already picked embedded track 1. Setting the same sid
+// produces no new sub-text event in mpv.
+static int sid_reads, sid_frees;
+int subtitle_reads(void) { return sid_reads; }
+int subtitle_frees(void) { return sid_frees; }
+char *mpv_get_property_string(player *p,const char *k) {
+    if (strcmp(k, "sid")) return NULL;
+    ++sid_reads;
+    return strdup("1");
+}
+void mpv_free(void *p) { ++sid_frees; free(p); }
 int mpv_request_log_messages(player *p,const char *s) { return 0; }
 int mpv_hook_add(player *p,uint64_t id,const char *s,int prio) { return 0; }
 int mpv_set_property(player *p,const char *s,int format,void *data) {
