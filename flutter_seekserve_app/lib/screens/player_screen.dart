@@ -88,6 +88,7 @@ class _AppPlayerScreenState extends State<AppPlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<ManagerScope>()!;
     return PopScope<Object?>(
       canPop: !_fullscreen,
       onPopInvokedWithResult: (didPop, _) {
@@ -97,6 +98,7 @@ class _AppPlayerScreenState extends State<AppPlayerScreen> {
         value: SystemUiOverlayStyle.light,
         child: SsVideoPlayer(
           streamUrl: widget.streamUrl,
+          subtitleScale: scope.subtitleScale,
           title: widget.fileName,
           onBack: () => Navigator.of(context).maybePop(),
           isFullscreen: _fullscreen,

@@ -7,6 +7,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'router.dart';
+import 'subtitle_preference.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +24,7 @@ class SeekServeApp extends StatefulWidget {
 
 class _SeekServeAppState extends State<SeekServeApp> {
   final SsTorrentManager _manager = SsTorrentManager();
+  SubtitlePreference? _subtitleScale;
   bool _initialised = false;
 
   @override
@@ -48,11 +50,15 @@ class _SeekServeAppState extends State<SeekServeApp> {
         logLevel: 'warn',
       ),
     );
+    _subtitleScale = SubtitlePreference(
+      File('${dir.path}${Platform.pathSeparator}seekserve-subtitle-size'),
+    );
     setState(() => _initialised = true);
   }
 
   @override
   void dispose() {
+    _subtitleScale?.dispose();
     _manager.dispose();
     super.dispose();
   }
@@ -63,6 +69,7 @@ class _SeekServeAppState extends State<SeekServeApp> {
       data: SsThemeData.dark(),
       child: ManagerScope(
         manager: _manager,
+        subtitleScale: _subtitleScale,
         child: WidgetsApp(
           title: 'SeekServe',
           color: const Color(0xFF7C4DFF),
@@ -88,20 +95,25 @@ class _SeekServeAppState extends State<SeekServeApp> {
   }
 }
 
-/// Provides the [SsTorrentManager] to the widget tree via InheritedWidget.
+/// Session objects owned by the app above all player routes.
 class ManagerScope extends InheritedWidget {
   final SsTorrentManager manager;
+  final ValueNotifier<double>? subtitleScale;
 
-  const ManagerScope({super.key, required this.manager, required super.child});
+  const ManagerScope({
+    super.key,
+    required this.manager,
+    required this.subtitleScale,
+    required super.child,
+  });
 
   static SsTorrentManager of(BuildContext context) {
-    return context
-        .dependOnInheritedWidgetOfExactType<ManagerScope>()!
-        .manager;
+    return context.dependOnInheritedWidgetOfExactType<ManagerScope>()!.manager;
   }
 
   @override
-  bool updateShouldNotify(ManagerScope old) => manager != old.manager;
+  bool updateShouldNotify(ManagerScope old) =>
+      manager != old.manager || subtitleScale != old.subtitleScale;
 }
 
 /// Extension for easy access to the manager from any widget.

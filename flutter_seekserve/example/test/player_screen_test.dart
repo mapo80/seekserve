@@ -55,16 +55,20 @@ class _Engine extends Fake implements SeekServeClient {
 }
 
 class _Http extends HttpOverrides {
+  String expectedUrl = _url;
   final clients = <_Client>[];
   @override
   HttpClient createHttpClient(SecurityContext? context) {
-    final client = _Client();
+    final client = _Client(expectedUrl);
     clients.add(client);
     return client;
   }
 }
 
 class _Client extends Fake implements HttpClient {
+  _Client(this.expectedUrl);
+
+  final String expectedUrl;
   final pending = Completer<HttpClientResponse>();
   int closes = 0;
   @override
@@ -72,7 +76,7 @@ class _Client extends Fake implements HttpClient {
   @override
   Future<HttpClientRequest> openUrl(String method, Uri url) async {
     expect(method, 'HEAD');
-    expect(url.toString(), _url);
+    expect(url.toString(), expectedUrl);
     return _Request(pending.future);
   }
 
@@ -153,6 +157,45 @@ void main() {
       ),
     );
   }
+
+  testWidgets('subtitle size follows the session across film routes', (
+    tester,
+  ) async {
+    await mount(tester, home: const SizedBox());
+    final nav = tester.state<NavigatorState>(find.byType(Navigator));
+    final finder = find.byType(SsVideoPlayer);
+    nav.push(MaterialPageRoute<void>(builder: (_) => player));
+    await tester.pumpAndSettle();
+    final first = tester.widget<SsVideoPlayer>(finder);
+    expect(first.subtitleScale, isNotNull, reason: 'Missing demo preference');
+    final scale = first.subtitleScale!;
+    expect(scale.value, 1.0);
+    scale.value = 1.35;
+    await tester.pump();
+    expect(tester.widget(finder), same(first));
+    expect(http.clients, hasLength(1));
+    nav.pop();
+    await tester.pumpAndSettle();
+    expect(http.clients.single.closes, 1);
+    http.expectedUrl = _url.replaceFirst('/video?', '/second?');
+    nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlayerScreen(
+          streamUrl: http.expectedUrl,
+          torrentId: 'next',
+          fileName: 'Second film.mkv',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final second = tester.widget<SsVideoPlayer>(finder);
+    expect(second.title, 'Second film.mkv');
+    expect(second.subtitleScale, same(scale));
+    expect(second.subtitleScale!.value, 1.35);
+    expect(http.clients, hasLength(2));
+    await tester.pumpWidget(const SizedBox());
+    expect(() => scale.addListener(() {}), throwsFlutterError);
+  });
 
   testWidgets('only tapping the chosen video starts a stream', (tester) async {
     await mount(tester, home: const HomeScreen());

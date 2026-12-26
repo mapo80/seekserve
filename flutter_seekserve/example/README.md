@@ -12,7 +12,8 @@ The [scene test](../../flutter_seekserve_ui/test/player_scene_test.dart) renders
 2. Open the torrent. The file list appears when the metadata arrives, even if you opened it earlier.
 3. Pick a video. Audio and subtitle files stay visible without starting playback. The app opens only the selected video.
 4. Double-tap either side to skip ten seconds. For precision, keep touching the timeline, slide up, then move sideways. Release to seek.
-5. In fullscreen, **Back** restores the system bars and rotation. Press it again to return to the file list.
+5. Open **Text size** in the subtitle controls to preview and adjust captions. The example remembers your choice while this app session is open. The [standalone app](../../docs/benchmarks/subtitle-preferences.md) also saves it across launches.
+6. In fullscreen, **Back** restores the system bars and rotation. Press it again to return to the file list.
 
 The example uses BitTorrent directly, so peers can see your network address. Choose a source you have permission to access. The [provider](lib/providers/seekserve_provider.dart) passes the stream URL to the [player route](lib/screens/player_screen.dart) without printing it. Player errors omit the address and raw decoder text. **Retry** opens the same source.
 

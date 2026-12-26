@@ -67,7 +67,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
           selector: (_, source) =>
               _fullscreen ? null : source.getStatus(widget.torrentId),
           shouldRebuild: (before, after) => _stats(before) != _stats(after),
-          builder: (_, status, _) => SsVideoPlayer(
+          builder: (context, status, _) => SsVideoPlayer(
+            subtitleScale: context.read<SeekServeProvider>().subtitleScale,
             streamUrl: widget.streamUrl,
             title: widget.fileName,
             onBack: () => Navigator.of(context).maybePop(),

@@ -29,6 +29,9 @@ class SeekServeProvider extends ChangeNotifier {
     _attach(client);
   }
 
+  // Keep the text size for this demo session, across player routes.
+  final subtitleScale = ValueNotifier<double>(1.0);
+
   SeekServeClient? _client;
   int? _serverPort;
   String? _errorMessage;
@@ -227,6 +230,7 @@ class SeekServeProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    subtitleScale.dispose();
     _pollTimer?.cancel();
     _eventSub?.cancel();
     _client?.dispose();

@@ -22,6 +22,10 @@ The [Flutter scene test](../flutter_seekserve_ui/test/player_scene_test.dart) re
 
 The file name, back action and fullscreen behavior come from the route. Playback controls, errors and retries come from the player. Fullscreen hides transfer statistics. The first **Back** restores system bars and rotation. The next **Back** closes the player.
 
+### Subtitle size
+
+In the subtitle controls, open **Text size** to preview a change, drag the slider or tap **A−** and **A+**. **Reset** returns to 100%. The app remembers the size across films and app launches. Playback without text captions or their controls never reads the preference. See [storage and regression checks](../docs/benchmarks/subtitle-preferences.md).
+
 This app uses BitTorrent directly. Peers can see your network address. Choose a source you have permission to access.
 
 ## Build for Android
