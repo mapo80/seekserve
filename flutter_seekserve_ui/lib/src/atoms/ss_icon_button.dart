@@ -33,6 +33,7 @@ class _SsIconButtonState extends State<SsIconButton> {
     final opacity = enabled ? (_pressed ? 0.5 : 1.0) : 0.3;
 
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
       onTapUp: enabled
           ? (_) {

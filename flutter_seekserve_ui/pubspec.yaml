@@ -1,6 +1,7 @@
 name: flutter_seekserve_ui
+publish_to: none
 description: "Reusable UI widgets for SeekServe torrent streaming. No Material/Cupertino dependency."
-version: 0.5.7
+version: 0.6.0
 homepage: https://github.com/stefanodp91/seekserve
 
 environment:
@@ -12,8 +13,10 @@ dependencies:
     sdk: flutter
   flutter_seekserve:
     path: ../flutter_seekserve
-  media_kit: ^1.2.6
-  media_kit_video: ^2.0.1
+  media_kit:
+    path: ../external/media_kit/media_kit
+  media_kit_video:
+    path: ../external/media_kit/media_kit_video
 
 dev_dependencies:
   flutter_test:

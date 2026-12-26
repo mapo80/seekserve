@@ -22,6 +22,13 @@ class TorrentEntry {
 ///
 /// Wraps [SeekServeClient] and exposes reactive state via [ChangeNotifier].
 class SeekServeProvider extends ChangeNotifier {
+  SeekServeProvider();
+
+  @visibleForTesting
+  SeekServeProvider.forTesting(SeekServeClient client) {
+    _attach(client);
+  }
+
   SeekServeClient? _client;
   int? _serverPort;
   String? _errorMessage;
@@ -47,32 +54,29 @@ class SeekServeProvider extends ChangeNotifier {
     if (_client != null) return;
 
     try {
-      _client = SeekServeClient(
+      final client = SeekServeClient(
         config: SeekServeConfig(
           savePath: savePath,
           streamPort: 0,
           controlPort: 0,
-          logLevel: 'debug',
+          logLevel: 'warn',
         ),
       );
 
-      _serverPort = _client!.startServer();
-      debugPrint('SERVER: startServer returned port=$_serverPort');
-
-      _eventSub = _client!.events.listen(_onEvent, onError: _onEventError);
-
-      // Poll torrent status every second.
-      _pollTimer = Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => _pollStatus(),
-      );
-
+      _attach(client);
       _errorMessage = null;
       notifyListeners();
-    } catch (e) {
-      _errorMessage = e.toString();
+    } catch (_) {
+      _errorMessage = 'Could not start the streaming engine.';
       notifyListeners();
     }
+  }
+
+  void _attach(SeekServeClient client) {
+    _client = client;
+    _serverPort = client.startServer();
+
+    _eventSub = client.events.listen(_onEvent, onError: _onEventError);
   }
 
   /// Adds a torrent by magnet URI or .torrent file path.
@@ -82,10 +86,15 @@ class SeekServeProvider extends ChangeNotifier {
     try {
       final id = _client!.addTorrent(uri);
       _torrents[id] = TorrentEntry(torrentId: id);
+      // Only poll while at least one torrent is active.
+      _pollTimer ??= Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => _pollStatus(),
+      );
       _errorMessage = null;
       notifyListeners();
-    } catch (e) {
-      _errorMessage = e.toString();
+    } catch (_) {
+      _errorMessage = 'Could not add this torrent.';
       notifyListeners();
     }
   }
@@ -97,10 +106,14 @@ class SeekServeProvider extends ChangeNotifier {
     try {
       _client!.removeTorrent(torrentId, deleteFiles: deleteFiles);
       _torrents.remove(torrentId);
+      if (_torrents.isEmpty) {
+        _pollTimer?.cancel();
+        _pollTimer = null;
+      }
       _errorMessage = null;
       notifyListeners();
-    } catch (e) {
-      _errorMessage = e.toString();
+    } catch (_) {
+      _errorMessage = 'Could not remove this torrent.';
       notifyListeners();
     }
   }
@@ -110,6 +123,9 @@ class SeekServeProvider extends ChangeNotifier {
     if (_client == null) return [];
 
     final entry = _torrents[torrentId];
+    // Before metadata arrives an empty native list is only temporary.
+    // Caching it would keep the file picker empty after metadata arrives.
+    if (entry != null && !entry.metadataReceived) return const [];
     if (entry != null && entry.files != null) return entry.files!;
 
     try {
@@ -118,8 +134,8 @@ class SeekServeProvider extends ChangeNotifier {
         entry.files = files;
       }
       return files;
-    } catch (e) {
-      _errorMessage = e.toString();
+    } catch (_) {
+      _errorMessage = 'Could not read the file list.';
       notifyListeners();
       return [];
     }
@@ -130,15 +146,13 @@ class SeekServeProvider extends ChangeNotifier {
     if (_client == null) return null;
 
     try {
-      debugPrint('STREAM: selectFile($torrentId, $fileIndex)');
       _client!.selectFile(torrentId, fileIndex);
       final url = _client!.getStreamUrl(torrentId, fileIndex);
-      debugPrint('STREAM: getStreamUrl → $url');
       _errorMessage = null;
       notifyListeners();
       return url;
-    } catch (e) {
-      _errorMessage = e.toString();
+    } catch (_) {
+      _errorMessage = 'Could not open this stream.';
       notifyListeners();
       return null;
     }
@@ -153,26 +167,28 @@ class SeekServeProvider extends ChangeNotifier {
     switch (event) {
       case MetadataReceived(:final torrentId):
         final entry = _torrents[torrentId];
-        if (entry != null) {
-          entry.metadataReceived = true;
-          try {
-            entry.files = _client!.listFiles(torrentId);
-          } catch (_) {}
+        if (entry == null || (entry.metadataReceived && entry.files != null)) {
+          return;
         }
+        entry.metadataReceived = true;
+        entry.files ??= _tryListFiles(torrentId);
         notifyListeners();
-      case FileCompleted(:final torrentId, :final fileIndex):
-        debugPrint('File completed: $torrentId file $fileIndex');
+      case TorrentPaused(:final torrentId):
+      case TorrentResumed(:final torrentId):
+        final entry = _torrents[torrentId];
+        if (entry != null && _refreshStatus(entry)) notifyListeners();
+      case FileCompleted():
         notifyListeners();
-      case TorrentError(:final torrentId, :final message):
-        _errorMessage = 'Torrent $torrentId: $message';
+      case TorrentError():
+        _errorMessage = 'Torrent transfer failed.';
         notifyListeners();
       case UnknownEvent():
         break;
     }
   }
 
-  void _onEventError(Object error) {
-    _errorMessage = error.toString();
+  void _onEventError(Object _) {
+    _errorMessage = 'Could not update transfer information.';
     notifyListeners();
   }
 
@@ -180,19 +196,25 @@ class SeekServeProvider extends ChangeNotifier {
     if (_client == null) return;
 
     for (final entry in _torrents.values) {
-      try {
-        entry.status = _client!.getStatus(entry.torrentId);
-        // Update metadataReceived from status polling (in case the event
-        // callback failed or was delayed).
-        if (entry.status?.hasMetadata == true && !entry.metadataReceived) {
-          entry.metadataReceived = true;
-          entry.files ??= _tryListFiles(entry.torrentId);
-        }
-      } catch (_) {
-        // Ignore polling errors (torrent may have been removed).
-      }
+      _refreshStatus(entry);
     }
     notifyListeners();
+  }
+
+  bool _refreshStatus(TorrentEntry entry) {
+    try {
+      final status = _client!.getStatus(entry.torrentId);
+      entry.status = status;
+      // The event can arrive before or after this fallback.
+      if (status.hasMetadata && !entry.metadataReceived) {
+        entry.metadataReceived = true;
+        entry.files ??= _tryListFiles(entry.torrentId);
+      }
+      return true;
+    } catch (_) {
+      // A late event may race with removal.
+      return false;
+    }
   }
 
   List<FileInfo>? _tryListFiles(String torrentId) {

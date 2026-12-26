@@ -58,21 +58,7 @@ class _InitWrapperState extends State<_InitWrapper> {
     await Directory(savePath).create(recursive: true);
 
     if (!mounted) return;
-    final provider = context.read<SeekServeProvider>();
-    provider.init(savePath);
-    debugPrint('ENGINE: init done, serverPort=${provider.serverPort}, '
-        'isReady=${provider.isReady}, error=${provider.errorMessage}');
-
-    // Auto-add Sintel torrent for development (seeded locally by demo CLI).
-    provider.addTorrent(
-      'magnet:?xt=urn:btih:e4d37e62d14ba96d29b9e760148803b458aee5b6'
-      '&dn=Sintel'
-      '&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce'
-      '&tr=udp%3A%2F%2Fopen.stealth.si%3A80%2Fannounce'
-      '&tr=udp%3A%2F%2Ftracker.openbittorrent.com%3A6969%2Fannounce'
-      '&tr=udp%3A%2F%2Fexodus.desync.com%3A6969%2Fannounce',
-    );
-
+    context.read<SeekServeProvider>().init(savePath);
     setState(() => _initialised = true);
   }
 

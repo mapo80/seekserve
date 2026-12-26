@@ -43,7 +43,12 @@ class SeekServeClient {
     } finally {
       calloc.free(configPtr);
     }
-    _setupEventCallback();
+    try {
+      _setupEventCallback();
+    } catch (_) {
+      dispose();
+      rethrow;
+    }
   }
 
   /// Stream of events from the native engine (metadata, file completions, errors).
@@ -53,10 +58,10 @@ class SeekServeClient {
   // Server lifecycle
   // ---------------------------------------------------------------------------
 
-  /// Starts the HTTP streaming server.
+  /// Starts the HTTP control and streaming servers.
   ///
   /// Pass [port] = 0 to let the OS pick a free port.
-  /// Returns the assigned port number.
+  /// Returns the assigned control port. Use [getStreamUrl] for playback.
   int startServer({int port = 0}) {
     _ensureNotDisposed();
     final outPort = calloc<Uint16>();
@@ -82,14 +87,14 @@ class SeekServeClient {
 
   /// Adds a torrent by magnet URI or `.torrent` file path.
   ///
-  /// Returns the 40-character hex torrent ID.
+  /// Returns the hexadecimal torrent ID (40 digits for v1 or 64 for v2).
   String addTorrent(String uri) {
     _ensureNotDisposed();
     final uriPtr = uri.toNativeUtf8().cast<Char>();
-    // Buffer for 40-char hex ID + null terminator
-    final outId = calloc<Char>(64);
+    const capacity = 64 + 1; // Longest hex ID plus its NUL terminator.
+    final outId = calloc<Char>(capacity);
     try {
-      final err = _bindings.ss_add_torrent(_engine, uriPtr, outId, 64);
+      final err = _bindings.ss_add_torrent(_engine, uriPtr, outId, capacity);
       checkError(err);
       return outId.cast<Utf8>().toDartString();
     } finally {
@@ -202,6 +207,7 @@ class SeekServeClient {
   /// Selects a file for streaming. Sets priority for that file and deprioritises others.
   void selectFile(String torrentId, int fileIndex) {
     _ensureNotDisposed();
+    _checkFileIndex(fileIndex);
     final idPtr = torrentId.toNativeUtf8().cast<Char>();
     try {
       final err = _bindings.ss_select_file(_engine, idPtr, fileIndex);
@@ -219,6 +225,8 @@ class SeekServeClient {
   /// reader alone.
   void setWantedFiles(String torrentId, {int? readerFile, int? backgroundFile}) {
     _ensureNotDisposed();
+    _checkFileIndex(readerFile);
+    _checkFileIndex(backgroundFile);
     final idPtr = torrentId.toNativeUtf8().cast<Char>();
     try {
       final err = _bindings.ss_set_wanted_files(
@@ -233,11 +241,30 @@ class SeekServeClient {
     }
   }
 
+  /// Prioritizes the start and end of another file without replacing the reader.
+  ///
+  /// Set [SeekServeConfig.startupFocusBytes] to a positive value first.
+  /// A disabled focus or a request for the current reader has no effect.
+  /// A new target replaces the previous target for this torrent. Check
+  /// [TorrentStatus.endsAheadFile] and [TorrentStatus.endsAheadLeft] together
+  /// to see whether both ends of [fileIndex] are available.
+  void fetchEndsAhead(String torrentId, int fileIndex) {
+    _ensureNotDisposed();
+    _checkFileIndex(fileIndex);
+    final idPtr = torrentId.toNativeUtf8().cast<Char>();
+    try {
+      checkError(_bindings.ss_fetch_ends_ahead(_engine, idPtr, fileIndex));
+    } finally {
+      calloc.free(idPtr);
+    }
+  }
+
   /// Returns the HTTP stream URL for a specific file in a torrent.
   ///
   /// The URL points to the local HTTP Range server and includes the auth token.
   String getStreamUrl(String torrentId, int fileIndex) {
     _ensureNotDisposed();
+    _checkFileIndex(fileIndex);
     final idPtr = torrentId.toNativeUtf8().cast<Char>();
     final outUrl = calloc<Pointer<Char>>();
     try {
@@ -316,10 +343,23 @@ class SeekServeClient {
     if (_disposed) return;
     _disposed = true;
 
-    _nativeCallback?.close();
-    _nativeCallback = null;
-    _eventController.close();
-    _bindings.ss_engine_destroy(_engine);
+    final callback = _nativeCallback;
+    try {
+      // The engine serializes unregistration with event dispatch.
+      if (callback != null) {
+        _bindings.ss_set_event_callback(_engine, nullptr, nullptr);
+      }
+    } finally {
+      _bindings.ss_engine_destroy(_engine);
+      _eventController.close();
+      if (callback != null) {
+        // A listener can still own native buffers queued before shutdown.
+        // Post a final marker on the same port after all producers have
+        // stopped. Closing here would discard those pending callbacks.
+        callback.nativeFunction
+            .asFunction<Dartss_event_callback_tFunction>()(nullptr, nullptr);
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -343,23 +383,36 @@ class SeekServeClient {
   }
 
   void _handleNativeEvent(Pointer<Char> eventJsonPtr, Pointer<Void> userData) {
-    if (_disposed) return;
+    // The engine only sends non-null allocations. A null pointer is our
+    // own end-of-queue marker from dispose().
+    if (eventJsonPtr == nullptr) {
+      _nativeCallback?.close();
+      _nativeCallback = null;
+      return;
+    }
     try {
+      if (_disposed) return;
       final jsonStr = eventJsonPtr.cast<Utf8>().toDartString();
-      // NOTE: The event string was heap-allocated on the C++ side. Calling
-      // ss_free_string or calloc.free here crashes on iOS (allocator mismatch
-      // between the static lib and the Dart runtime). We intentionally leak
-      // these small strings (~100 bytes each, bounded count) until a proper
-      // ring-buffer or Dart_Port approach replaces NativeCallable.listener.
       if (jsonStr.isEmpty) return;
-      dev.log('SeekServe event: $jsonStr', name: 'SeekServe');
       final map = jsonDecode(jsonStr) as Map<String, dynamic>;
       final event = SeekServeEvent.fromJson(map);
       _eventController.add(event);
     } catch (e) {
       // Log but don't propagate parse errors — they would surface as
       // error banners in the UI for transient issues.
-      dev.log('SeekServe event parse error: $e', name: 'SeekServe');
+      dev.log('SeekServe event parse error: ${e.runtimeType}', name: 'SeekServe');
+    } finally {
+      // The C API allocated this payload with new[], even for a listener
+      // that was disposed between the native send and Dart dispatch.
+      _bindings.ss_free_string(eventJsonPtr);
+    }
+  }
+
+  // The ABI takes int32_t. An unchecked Dart int can wrap to a different
+  // file or the -1 sentinel that clears a role.
+  static void _checkFileIndex(int? index) {
+    if (index != null && index != index.toSigned(32)) {
+      throw SeekServeException.fromCode(SS_ERR_NOT_FOUND);
     }
   }
 

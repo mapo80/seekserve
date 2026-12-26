@@ -12,10 +12,13 @@ dependencies:
   flutter_seekserve:
     path: ../
   provider: ^6.1.2
-  media_kit: ^1.1.11
-  media_kit_video: ^1.2.5
+  media_kit:
+    path: ../../external/media_kit/media_kit
+  flutter_seekserve_ui:
+    path: ../../flutter_seekserve_ui
   media_kit_libs_ios_video: ^1.1.4
-  media_kit_libs_android_video: ^1.3.6
+  media_kit_libs_android_video:
+    path: ../../external/media_kit/media_kit_libs_android_video
   path_provider: ^2.1.4
 
 dev_dependencies:

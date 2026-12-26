@@ -67,29 +67,29 @@ class SsThemeData {
     const primary = Color(0xFF7C4DFF);
     const onPrimary = Color(0xFFFFFFFF);
 
-    return SsThemeData(
+    return const SsThemeData(
       primary: primary,
       onPrimary: onPrimary,
       surface: surface,
       onSurface: onSurface,
       background: bg,
       onBackground: onBg,
-      error: const Color(0xFFEF5350),
-      onError: const Color(0xFFFFFFFF),
-      downloading: const Color(0xFF42A5F5),
-      seeding: const Color(0xFF66BB6A),
-      paused: const Color(0xFF9E9E9E),
-      checking: const Color(0xFFFFCA28),
-      buffering: const Color(0xFFFFA726),
-      completed: const Color(0xFF2E7D32),
-      headingStyle: const TextStyle(
+      error: Color(0xFFEF5350),
+      onError: Color(0xFFFFFFFF),
+      downloading: Color(0xFF42A5F5),
+      seeding: Color(0xFF66BB6A),
+      paused: Color(0xFF9E9E9E),
+      checking: Color(0xFFFFCA28),
+      buffering: Color(0xFFFFA726),
+      completed: Color(0xFF2E7D32),
+      headingStyle: TextStyle(
         fontSize: 18,
         fontWeight: FontWeight.w600,
         color: onSurface,
       ),
-      bodyStyle: const TextStyle(fontSize: 14, color: onSurface),
-      captionStyle: const TextStyle(fontSize: 11, color: Color(0xFF9E9E9E)),
-      monoStyle: const TextStyle(
+      bodyStyle: TextStyle(fontSize: 14, color: onSurface),
+      captionStyle: TextStyle(fontSize: 11, color: Color(0xFF9E9E9E)),
+      monoStyle: TextStyle(
         fontSize: 12,
         fontFamily: 'monospace',
         color: Color(0xFF9E9E9E),
@@ -106,29 +106,29 @@ class SsThemeData {
     const primary = Color(0xFF6200EA);
     const onPrimary = Color(0xFFFFFFFF);
 
-    return SsThemeData(
+    return const SsThemeData(
       primary: primary,
       onPrimary: onPrimary,
       surface: surface,
       onSurface: onSurface,
       background: bg,
       onBackground: onBg,
-      error: const Color(0xFFD32F2F),
-      onError: const Color(0xFFFFFFFF),
-      downloading: const Color(0xFF1E88E5),
-      seeding: const Color(0xFF43A047),
-      paused: const Color(0xFF757575),
-      checking: const Color(0xFFF9A825),
-      buffering: const Color(0xFFFB8C00),
-      completed: const Color(0xFF1B5E20),
-      headingStyle: const TextStyle(
+      error: Color(0xFFD32F2F),
+      onError: Color(0xFFFFFFFF),
+      downloading: Color(0xFF1E88E5),
+      seeding: Color(0xFF43A047),
+      paused: Color(0xFF757575),
+      checking: Color(0xFFF9A825),
+      buffering: Color(0xFFFB8C00),
+      completed: Color(0xFF1B5E20),
+      headingStyle: TextStyle(
         fontSize: 18,
         fontWeight: FontWeight.w600,
         color: onSurface,
       ),
-      bodyStyle: const TextStyle(fontSize: 14, color: onSurface),
-      captionStyle: const TextStyle(fontSize: 11, color: Color(0xFF757575)),
-      monoStyle: const TextStyle(
+      bodyStyle: TextStyle(fontSize: 14, color: onSurface),
+      captionStyle: TextStyle(fontSize: 11, color: Color(0xFF757575)),
+      monoStyle: TextStyle(
         fontSize: 12,
         fontFamily: 'monospace',
         color: Color(0xFF757575),

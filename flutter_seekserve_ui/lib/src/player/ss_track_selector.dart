@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 import '../theme/ss_theme.dart';
+import 'ss_track_panel.dart';
+import 'ss_player_accent.dart';
 
 /// A single option in a [SsTrackSelector].
 class SsTrackOption {
@@ -27,8 +29,6 @@ class SsTrackSelector extends StatelessWidget {
   final List<SsTrackOption> options;
   final String? selectedId;
   final ValueChanged<String> onSelected;
-
-  static const _check = IconData(0xe159, fontFamily: 'MaterialIcons'); // check
 
   const SsTrackSelector({
     super.key,
@@ -64,10 +64,10 @@ class SsTrackSelector extends StatelessWidget {
         },
         transitionsBuilder: (ctx, anim, anim2, child) {
           return SlideTransition(
-            position: Tween(
-              begin: const Offset(0, 1),
-              end: Offset.zero,
-            ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+            position: Tween(begin: const Offset(0, 1), end: Offset.zero)
+                .animate(
+                  CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
+                ),
             child: child,
           );
         },
@@ -76,90 +76,16 @@ class SsTrackSelector extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final theme = SsTheme.of(context);
-
-    return SafeArea(
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: Container(
-          constraints: const BoxConstraints(maxHeight: 320),
-          margin: const EdgeInsets.only(left: 16, right: 16, bottom: 16),
-          decoration: BoxDecoration(
-            color: theme.surface,
-            borderRadius: BorderRadius.circular(theme.borderRadius * 2),
-            border: Border.all(color: theme.onSurface.withValues(alpha: 0.1)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                child: Text(title, style: theme.headingStyle),
-              ),
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.only(bottom: 8),
-                  itemCount: options.length,
-                  itemBuilder: (ctx, i) {
-                    final option = options[i];
-                    final isSelected = option.id == selectedId;
-                    final row = GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: option.enabled ? () => onSelected(option.id) : null,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        color: isSelected
-                            ? theme.primary.withValues(alpha: 0.12)
-                            : null,
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    option.label,
-                                    style: theme.bodyStyle.copyWith(
-                                      color: isSelected
-                                          ? theme.primary
-                                          : theme.onSurface,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w600
-                                          : FontWeight.normal,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  if (option.subtitle != null)
-                                    Text(
-                                      option.subtitle!,
-                                      style: theme.captionStyle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                ],
-                              ),
-                            ),
-                            if (isSelected)
-                              Icon(_check, size: 20, color: theme.primary),
-                          ],
-                        ),
-                      ),
-                    );
-                    return option.enabled ? row : Opacity(opacity: 0.45, child: row);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
+  Widget build(BuildContext context) => TrackPanel(
+    title: title,
+    accent: playerAccent(SsTheme.of(context)),
+    groups: [
+      (
+        title: title,
+        selected: selectedId,
+        options: options,
+        choose: onSelected,
       ),
-    );
-  }
+    ],
+  );
 }

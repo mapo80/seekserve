@@ -15,6 +15,11 @@ class SeekServeConfig {
   final String? proxyHostname;
   final int? proxyPort;
 
+  /// Number of bytes to prioritize at startup and after a distant seek.
+  /// Also sets the size of each end requested by fetchEndsAhead.
+  /// Omit this or set it to zero to disable both behaviors.
+  final int? startupFocusBytes;
+
   const SeekServeConfig({
     this.savePath,
     this.authToken,
@@ -28,6 +33,7 @@ class SeekServeConfig {
     this.proxyEnabled,
     this.proxyHostname,
     this.proxyPort,
+    this.startupFocusBytes,
   });
 
   /// Serializes to JSON string for `ss_engine_create()`.
@@ -45,6 +51,9 @@ class SeekServeConfig {
     if (proxyEnabled != null) map['proxy_enabled'] = proxyEnabled;
     if (proxyHostname != null) map['proxy_hostname'] = proxyHostname;
     if (proxyPort != null) map['proxy_port'] = proxyPort;
+    if (startupFocusBytes != null) {
+      map['startup_focus_bytes'] = startupFocusBytes;
+    }
     return jsonEncode(map);
   }
 }

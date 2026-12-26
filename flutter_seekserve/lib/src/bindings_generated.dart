@@ -27,6 +27,7 @@ class SeekServeBindings {
     ffi.Pointer<T> Function<T extends ffi.NativeType>(String symbolName) lookup,
   ) : _lookup = lookup;
 
+  /// See SeekServeConfig for the JSON keys available from Dart.
   ffi.Pointer<SeekServeEngine> ss_engine_create(
     ffi.Pointer<ffi.Char> config_json,
   ) {
@@ -245,6 +246,8 @@ class SeekServeBindings {
         int Function(ffi.Pointer<SeekServeEngine>, ffi.Pointer<ffi.Char>, int)
       >();
 
+  /// Assign the reader and background download. Pass -1 to clear a role.
+  /// Changing only the background file preserves the active stream.
   int ss_set_wanted_files(
     ffi.Pointer<SeekServeEngine> engine,
     ffi.Pointer<ffi.Char> torrent_id,
@@ -278,6 +281,32 @@ class SeekServeBindings {
           int,
           int,
         )
+      >();
+
+  /// Prioritize startup_focus_bytes at both ends of a different file without
+  /// changing the reader. A zero focus or the current reader is a no-op.
+  /// Check ends_ahead_file and ends_ahead_left in ss_get_status.
+  int ss_fetch_ends_ahead(
+    ffi.Pointer<SeekServeEngine> engine,
+    ffi.Pointer<ffi.Char> torrent_id,
+    int file_index,
+  ) {
+    return _ss_fetch_ends_ahead(engine, torrent_id, file_index);
+  }
+
+  late final _ss_fetch_ends_aheadPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ss_error_t Function(
+            ffi.Pointer<SeekServeEngine>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int32,
+          )
+        >
+      >('ss_fetch_ends_ahead');
+  late final _ss_fetch_ends_ahead = _ss_fetch_ends_aheadPtr
+      .asFunction<
+        int Function(ffi.Pointer<SeekServeEngine>, ffi.Pointer<ffi.Char>, int)
       >();
 
   int ss_get_stream_url(

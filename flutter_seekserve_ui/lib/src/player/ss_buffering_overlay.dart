@@ -39,23 +39,19 @@ class _SsSpinnerState extends State<SsSpinner>
     return SizedBox(
       width: widget.size,
       height: widget.size,
-      child: AnimatedBuilder(
-        animation: _ctrl,
-        builder: (ctx, _) {
-          return CustomPaint(
-            painter: _ArcPainter(progress: _ctrl.value, color: color),
-          );
-        },
+      child: CustomPaint(
+        painter: _ArcPainter(progress: _ctrl, color: color),
       ),
     );
   }
 }
 
 class _ArcPainter extends CustomPainter {
-  final double progress;
+  final Animation<double> progress;
   final Color color;
 
-  _ArcPainter({required this.progress, required this.color});
+  _ArcPainter({required this.progress, required this.color})
+    : super(repaint: progress);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -67,11 +63,12 @@ class _ArcPainter extends CustomPainter {
 
     final rect = Offset.zero & size;
     const sweepAngle = 4.0; // radians (~230 degrees)
-    final startAngle = progress * 6.2831853; // 2*pi
+    final startAngle = progress.value * 6.2831853; // 2*pi
 
     canvas.drawArc(rect.deflate(2), startAngle, sweepAngle, false, paint);
   }
 
   @override
-  bool shouldRepaint(_ArcPainter old) => old.progress != progress;
+  bool shouldRepaint(_ArcPainter old) =>
+      old.progress != progress || old.color != color;
 }

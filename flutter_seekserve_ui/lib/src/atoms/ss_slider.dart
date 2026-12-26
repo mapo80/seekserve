@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../theme/ss_theme.dart';
+import 'ss_slider_skin.dart';
 
 /// A horizontal slider with no Material dependency.
 class SsSlider extends StatefulWidget {
@@ -96,7 +97,8 @@ class _SsSliderState extends State<SsSlider> {
             max: widget.max,
             activeColor: active,
             trackColor: track,
-            thumbRadius: 7,
+            media:
+                context.dependOnInheritedWidgetOfExactType<MediaRail>() != null,
           ),
           size: Size.infinite,
         ),
@@ -111,7 +113,7 @@ class _SliderPainter extends CustomPainter {
   final double max;
   final Color activeColor;
   final Color trackColor;
-  final double thumbRadius;
+  final bool media;
 
   _SliderPainter({
     required this.value,
@@ -119,13 +121,13 @@ class _SliderPainter extends CustomPainter {
     required this.max,
     required this.activeColor,
     required this.trackColor,
-    required this.thumbRadius,
+    required this.media,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final trackY = size.height / 2;
-    const trackH = 3.0;
+    final trackH = media ? 4.0 : 3.0;
     final range = max - min;
     final ratio = range > 0 ? ((value - min) / range).clamp(0.0, 1.0) : 0.0;
     final thumbX = ratio * size.width;
@@ -158,12 +160,27 @@ class _SliderPainter extends CustomPainter {
 
     // Thumb
     final thumbPaint = Paint()..color = activeColor;
-    canvas.drawCircle(Offset(thumbX, trackY), thumbRadius, thumbPaint);
+    if (media) {
+      final marker = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(thumbX, trackY), width: 5, height: 19),
+        const Radius.circular(2.5),
+      );
+      canvas.drawRRect(
+        marker.inflate(1.5),
+        Paint()..color = const Color(0xB3000407),
+      );
+      canvas.drawRRect(marker, thumbPaint);
+    } else {
+      canvas.drawCircle(Offset(thumbX, trackY), 7, thumbPaint);
+    }
   }
 
   @override
   bool shouldRepaint(_SliderPainter old) =>
       old.value != value ||
+      old.min != min ||
+      old.max != max ||
+      old.media != media ||
       old.activeColor != activeColor ||
       old.trackColor != trackColor;
 }

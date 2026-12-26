@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#090d10">
+  <title>Beyond the Tide · SeekServe</title>
+  <link rel="stylesheet" href="player.css">
+  <script defer src="player.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-brand" viewBox="0 0 32 32"><path d="M2 14 8 9v14l-6-5zM12 9 18 4v24l-6-5zM22 8l9 8-9 8z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11" rx="3"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14.5v2"/></symbol>
+    <symbol id="i-play" viewBox="0 0 32 32"><path d="M8 5.9c0-1.6 1.8-2.6 3.2-1.7L27 14.3a2 2 0 0 1 0 3.4L11.2 27.8C9.8 28.7 8 27.7 8 26.1Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 32 32"><g fill="currentColor" stroke="none"><rect x="7" y="5" width="6.5" height="22" rx="2"/><rect x="18.5" y="5" width="6.5" height="22" rx="2"/></g></symbol>
+    <symbol id="i-jump" viewBox="0 0 36 36"><path d="M17.9 6.5a13.3 13.3 0 1 0 10.2 4.8M12.8 2.2l5.5 4.3-5.5 4.3"/></symbol>
+    <symbol id="i-ten" viewBox="0 0 36 36"><path d="m11.4 17.1 2.7-1.7v8.7m7.6.1c-4.3 0-4.4-9 0-9s4.3 9 0 9Z" stroke-width="1.8"/></symbol>
+    <symbol id="i-tracks" viewBox="0 0 24 24"><path d="M5 4h14q3 0 3 3v8q0 3-3 3h-7l-4.8 3.1a.65.65 0 0 1-1-.55V18H5q-3 0-3-3V7q0-3 3-3Z"/><path d="M6.5 9.5h11m-11 4h3m3.3 0h4.7"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5"/></symbol>
+    <symbol id="i-inset" viewBox="0 0 24 24"><path d="M9 4v5H3m18 0h-6V4M3 15h6v5m6 0v-5h6"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+    <symbol id="i-portrait" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 19h4"/></symbol>
+    <symbol id="i-wide" viewBox="0 0 24 24"><rect x="2" y="5.5" width="20" height="13" rx="3"/><path d="M19 10v4"/></symbol>
+  </svg>
+  <main>
+    <header class="studio">
+      <h1><svg aria-hidden="true"><use href="#i-brand"/></svg>SeekServe</h1>
+      <div class="orientation" role="group" aria-label="Preview orientation">
+        <button data-layout="portrait" aria-label="Portrait"><svg aria-hidden="true"><use href="#i-portrait"/></svg>Portrait</button>
+        <button data-layout="wide" aria-label="Landscape"><svg aria-hidden="true"><use href="#i-wide"/></svg>Landscape</button>
+      </div>
+    </header>
+
+    <div id="frame">
+      <section id="player" aria-label="Beyond the Tide video player">
+        <img id="scene" src="scene.webp" alt="A hiker looks out over sea cliffs at sunset." draggable="false">
+        <button id="surface" aria-label="Hide controls"></button>
+        <div id="shade"></div>
+        <span id="caption" hidden></span>
+
+        <div id="controls">
+          <div class="top">
+            <button id="back" class="icon" aria-label="Back to cover"><svg aria-hidden="true"><use href="#i-left"/></svg></button>
+            <p class="film">Beyond the Tide</p>
+            <button id="lock" class="icon" aria-label="Lock controls"><svg aria-hidden="true"><use href="#i-lock"/></svg></button>
+          </div>
+          <div class="poster-title" hidden>
+            <span>Resume watching</span>
+            Beyond the <em>Tide</em>
+          </div>
+          <div class="transport">
+            <button id="backward" class="jump" aria-label="Back 10 seconds">
+              <svg aria-hidden="true" viewBox="0 0 36 36"><use href="#i-jump" transform="translate(36 0) scale(-1 1)"/><use href="#i-ten"/></svg>
+            </button>
+            <button id="play" aria-label="Play"><svg aria-hidden="true"><use href="#i-play"/></svg></button>
+            <button id="forward" class="jump" aria-label="Forward 10 seconds">
+              <svg aria-hidden="true" viewBox="0 0 36 36"><use href="#i-jump"/><use href="#i-ten"/></svg>
+            </button>
+          </div>
+          <div id="waiting" hidden>
+            <span>Buffering</span>
+            <button id="recover">Retry</button>
+          </div>
+          <div class="bottom">
+            <div class="meter">
+              <div id="precision" hidden>
+                <div class="hint"><svg aria-hidden="true"><use href="#i-up"/></svg><span>Slide up to fine-tune</span></div>
+                <div class="score"><strong id="target"></strong><span id="delta"></span></div>
+                <div id="ruler" aria-hidden="true"><i></i></div>
+                <div class="precise-actions"><button id="cancel">Cancel</button><button id="apply">Jump here</button></div>
+              </div>
+              <div id="timeline" tabindex="0" role="slider" aria-label="Playback position"
+                   aria-valuemin="0" aria-valuemax="6480" aria-valuenow="2536">
+                <div class="rail"><i class="played"></i><i class="origin"></i><i class="pin"></i></div>
+              </div>
+            </div>
+            <div class="toolbar">
+              <button id="elapsed" aria-label="Jump to time">42:16</button>
+              <span class="slash" aria-hidden="true">/</span>
+              <button id="remaining" aria-label="Show time remaining">1:48:00</button>
+              <button id="tracks" class="icon" aria-label="Audio and subtitles" aria-haspopup="dialog">
+                <svg aria-hidden="true"><use href="#i-tracks"/></svg><span>Audio and subtitles</span>
+              </button>
+              <button id="fullscreen" class="icon" aria-label="Full screen"><svg aria-hidden="true"><use href="#i-full"/></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <div id="flash" hidden></div>
+        <button id="unlock" hidden><svg aria-hidden="true"><use href="#i-lock"/></svg><span>Unlock</span></button>
+        <span id="speech" class="reader" role="status"></span>
+
+        <dialog id="languages" aria-labelledby="language-title">
+          <form method="dialog">
+            <div class="sheet-heading">
+              <h2 id="language-title">Audio and subtitles</h2>
+              <button id="done" value="done">Done</button>
+            </div>
+            <div class="track-list">
+              <fieldset><legend>Audio</legend>
+                <button type="button" data-audio="en" aria-pressed="true">English</button>
+                <button type="button" data-audio="es" aria-pressed="false">Spanish</button>
+                <button type="button" data-audio="off" aria-pressed="false">Off</button>
+              </fieldset>
+              <fieldset><legend>Subtitles</legend>
+                <button type="button" data-sub="off" aria-pressed="true">Off</button>
+                <button type="button" data-sub="en" aria-pressed="false">English</button>
+                <button type="button" data-sub="cc" aria-pressed="false">English CC</button>
+                <button type="button" data-sub="fr" aria-pressed="false" disabled>French<small>Not available yet</small></button>
+              </fieldset>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="seek-dialog" aria-labelledby="seek-title">
+          <form id="seek-form">
+            <h2 id="seek-title">Jump to time</h2>
+            <div class="numbers">
+              <label>Hours<input id="hours" inputmode="numeric" pattern="[0-9]{1,2}" required maxlength="2"></label>
+              <label>Minutes<input id="minutes" inputmode="numeric" pattern="[0-9]{1,2}" required maxlength="2"></label>
+              <label>Seconds<input id="seconds" inputmode="numeric" pattern="[0-9]{1,2}" required maxlength="2"></label>
+            </div>
+            <div id="seek-error" role="alert"></div>
+            <div class="form-actions"><button type="button" id="close-seek">Cancel</button><button id="go">Jump</button></div>
+          </form>
+        </dialog>
+      </section>
+    </div>
+
+    <footer class="studio">
+      <nav aria-label="Preview states">
+        <button data-state="cover">Cover</button>
+        <button data-state="paused">Paused</button>
+        <button data-state="playing">Playing</button>
+        <button data-state="precision">Fine seek</button>
+        <button data-state="buffering">Network drop</button>
+        <button data-state="tracks">Languages</button>
+        <button data-state="locked">Locked</button>
+      </nav>
+      <p id="guide"></p>
+      <small>Interactive prototype with a still frame and a simulated connection</small>
+    </footer>
+  </main>
+</body>
+</html>

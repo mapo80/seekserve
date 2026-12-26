@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../theme/ss_theme.dart';
+import 'ss_player_accent.dart';
+
 /// The player's button while the host holds the video (app DEC-988,
 /// DEC-1012): waiting, a ⏸ inside a turning ring, as a video that loads;
 /// [paused] by the person, a ▶ without the ring; [stopped], when the hold
@@ -29,13 +32,14 @@ class SsHoldButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
         button: true,
+        onTap: onPressed,
         label: label,
         excludeSemantics: true,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onPressed,
           child: SizedBox.square(
-            dimension: size,
+            dimension: size < 48 ? 48 : size,
             child: Stack(
               alignment: Alignment.center,
               children: [
@@ -46,7 +50,7 @@ class SsHoldButton extends StatelessWidget {
                 if (!paused && !stopped)
                   SizedBox.square(
                     dimension: size,
-                    child: const CircularProgressIndicator(strokeWidth: 3, color: _white),
+                    child: CircularProgressIndicator(strokeWidth: 3, color: playerAccent(SsTheme.of(context))),
                   ),
                 Icon(paused ? _playArrow : _pause, size: size * 0.55, color: _white),
               ],

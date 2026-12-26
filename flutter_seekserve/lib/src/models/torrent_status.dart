@@ -108,6 +108,14 @@ class TorrentStatus {
   /// pieces back; null from an older library.
   final bool? startupFocus;
 
+  /// The file whose first and last pieces the engine is preparing.
+  /// Null when no request is active.
+  final int? endsAheadFile;
+
+  /// Missing pieces at the ends of [endsAheadFile]. Zero means both
+  /// ends are present. Null means the engine did not report a count.
+  final int? endsAheadLeft;
+
   /// How many times a reader stuck on a piece got it asked first (app
   /// BUG-246, DEC-670); null from an older library.
   final int? waitKicks;
@@ -150,6 +158,8 @@ class TorrentStatus {
     this.activeDeadlines,
     this.pieceLength,
     this.startupFocus,
+    this.endsAheadFile,
+    this.endsAheadLeft,
     this.waitKicks,
     this.totalRedundant,
     this.pieceReads,
@@ -177,6 +187,8 @@ class TorrentStatus {
       activeDeadlines: json['active_deadlines'] as int?,
       pieceLength: json['piece_length'] as int?,
       startupFocus: json['startup_focus'] as bool?,
+      endsAheadFile: json['ends_ahead_file'] as int?,
+      endsAheadLeft: json['ends_ahead_left'] as int?,
       waitKicks: json['wait_kicks'] as int?,
       totalRedundant: json['total_redundant'] as int?,
       pieceReads: json['piece_reads'] as int?,
@@ -237,6 +249,8 @@ class TorrentStatus {
     if (activeDeadlines != null) 'active_deadlines': activeDeadlines,
     if (pieceLength != null) 'piece_length': pieceLength,
     if (startupFocus != null) 'startup_focus': startupFocus,
+    if (endsAheadFile != null) 'ends_ahead_file': endsAheadFile,
+    if (endsAheadLeft != null) 'ends_ahead_left': endsAheadLeft,
     if (waitKicks != null) 'wait_kicks': waitKicks,
     if (totalRedundant != null) 'total_redundant': totalRedundant,
     if (pieceReads != null) 'piece_reads': pieceReads,

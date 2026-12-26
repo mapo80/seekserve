@@ -353,6 +353,31 @@ void main() {
       }
     });
 
+    test('retains the prefetch target and zero missing pieces', () {
+      for (final left in [0, 3]) {
+        final status = TorrentStatus.fromJson({
+          'ends_ahead_file': 0,
+          'ends_ahead_left': left,
+        });
+        expect(status.endsAheadFile, 0);
+        expect(status.endsAheadLeft, left);
+        expect(status.toJson()['ends_ahead_file'], 0);
+        expect(status.toJson()['ends_ahead_left'], left);
+      }
+    });
+
+    test('an absent prefetch count stays unknown', () {
+      final status = TorrentStatus.fromJson({'ends_ahead_file': 1});
+      expect(status.endsAheadFile, 1);
+      expect(status.endsAheadLeft, isNull);
+      expect(status.toJson().containsKey('ends_ahead_left'), isFalse);
+      final empty = TorrentStatus.fromJson({});
+      expect(empty.endsAheadFile, isNull);
+      expect(empty.endsAheadLeft, isNull);
+      expect(empty.toJson().containsKey('ends_ahead_file'), isFalse);
+      expect(empty.toJson().containsKey('ends_ahead_left'), isFalse);
+    });
+
     test('toJson writes the start numbers back', () {
       final json = {
         'piece_length': 524288,
@@ -381,6 +406,13 @@ void main() {
       expect(json, contains('"save_path":"/tmp/test"'));
       expect(json, contains('"stream_port":8080'));
       expect(json, isNot(contains('auth_token')));
+    });
+
+    test('startup focus serializes explicit zero and positive byte counts', () {
+      for (final bytes in [0, 16384]) {
+        final config = SeekServeConfig(startupFocusBytes: bytes);
+        expect(config.toJsonString(), '{"startup_focus_bytes":$bytes}');
+      }
     });
 
     test('empty config produces empty JSON', () {

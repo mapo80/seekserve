@@ -36,6 +36,7 @@ class _SeekServeAppState extends State<SeekServeApp> {
     final savePath = '${dir.path}${Platform.pathSeparator}seekserve';
     await Directory(savePath).create(recursive: true);
 
+    if (!mounted) return;
     final dbPath = '$savePath${Platform.pathSeparator}seekserve_cache.db';
     _manager.init(
       savePath,
@@ -44,7 +45,7 @@ class _SeekServeAppState extends State<SeekServeApp> {
         cacheDbPath: dbPath,
         streamPort: 0,
         controlPort: 0,
-        logLevel: 'debug',
+        logLevel: 'warn',
       ),
     );
     setState(() => _initialised = true);

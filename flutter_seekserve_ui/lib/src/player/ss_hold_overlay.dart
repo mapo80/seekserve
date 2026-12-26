@@ -1,8 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../theme/ss_theme.dart';
+import 'ss_player_accent.dart';
 import 'ss_extra_subtitles.dart';
 import 'ss_hold_button.dart';
+import 'ss_hold_transport.dart';
 import 'ss_strings.dart';
 
 /// The host's hold over the video (app WORK-47, DEC-988, DEC-1012): the
@@ -68,17 +71,17 @@ class SsHoldOverlay extends StatelessWidget {
                   builder: (context, isPaused, _) => Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      SsHoldButton(
+                      HoldTransport.around(context, SsHoldButton(
                         paused: isPaused,
                         stopped: value.stopped,
                         onPressed: onTogglePause,
                         label: isPaused
                             ? strings.holdPausedLabel
                             : (value.stopped ? strings.holdStoppedLabel : strings.holdWaitingLabel),
-                      ),
+                      )),
                       if (value.panel && !_hiddenByPause(value, isPaused)) ...[
                         const SizedBox(height: 12),
-                        _panel(value, isPaused),
+                        _panel(value, isPaused, playerAccent(SsTheme.of(context))),
                       ],
                     ],
                   ),
@@ -92,7 +95,7 @@ class SsHoldOverlay extends StatelessWidget {
   // A stopped hold waits for the person's choice: its ways out stay.
   bool _hiddenByPause(SsHold value, bool isPaused) => pauseHidesPanel && isPaused && !value.stopped;
 
-  Widget _panel(SsHold value, bool isPaused) {
+  Widget _panel(SsHold value, bool isPaused, Color accent) {
     final remaining = value.remaining;
     final detail = value.detail;
     return Container(
@@ -118,7 +121,7 @@ class SsHoldOverlay extends StatelessWidget {
                 // A stopped hold waits for no work: nothing moves (app DEC-1015).
                 if (!value.stopped) ...[
                   const SizedBox(height: 12),
-                  LinearProgressIndicator(value: value.progress),
+                  LinearProgressIndicator(value: value.progress, color: accent),
                 ],
                 if (remaining != null && !value.stopped) ...[
                   const SizedBox(height: 8),
@@ -132,7 +135,7 @@ class SsHoldOverlay extends StatelessWidget {
             Wrap(
               alignment: WrapAlignment.center,
               spacing: 8,
-              children: [for (final action in value.actions) _action(action, isPaused)],
+              children: [for (final action in value.actions) _action(action, isPaused, accent)],
             ),
           ],
         ],
@@ -140,7 +143,7 @@ class SsHoldOverlay extends StatelessWidget {
     );
   }
 
-  Widget _action(SsHoldAction action, bool isPaused) {
+  Widget _action(SsHoldAction action, bool isPaused, Color accent) {
     // A way out that puts the wait back to work also ends the person's
     // pause, after its own work (app DEC-1057).
     void onPressed() {
@@ -149,7 +152,12 @@ class SsHoldOverlay extends StatelessWidget {
     }
 
     return action.emphasized
-        ? FilledButton(onPressed: onPressed, child: Text(action.label))
+        ? FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: accent,
+              foregroundColor: accent.computeLuminance() > .179 ? Colors.black : Colors.white,
+            ),
+            onPressed: onPressed, child: Text(action.label))
         : TextButton(
             onPressed: onPressed,
             child: Text(action.label, style: const TextStyle(color: Color(0xFFFFFFFF))),

@@ -1,0 +1,320 @@
+:root {
+  --ink: #090d10;
+  --paper: #fffaf1;
+  --light: #ffb077;
+  --dim: #c1c9ca;
+  font: 100%/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  color: var(--paper);
+  background: var(--ink);
+  color-scheme: dark;
+}
+* { box-sizing: border-box }
+body, h1, h2, p, fieldset { margin: 0 }
+body { background: radial-gradient(ellipse at 40% -50%, #303734 0, transparent 62%), linear-gradient(175deg, #12171a, #080b0f 86%) }
+[hidden], .symbols { display: none !important }
+button, input { color: inherit; background: none; border: 0; padding: 0; font: inherit }
+button, #timeline {
+  min-width: 48px; min-height: 48px; cursor: pointer; touch-action: manipulation;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+}
+button { display: inline-flex; gap: 9px; align-items: center; justify-content: center; border-radius: 12px }
+button:focus-visible, #timeline:focus-visible, input:focus-visible { outline: 3px solid var(--light); outline-offset: -2px }
+button:disabled { color: #a4acb0; cursor: default }
+svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; flex: none }
+.reader { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+
+/* Presentation outside the player. */
+main { width: min(94%, 1180px); margin: auto; min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 18px 0 }
+header.studio { display: flex; width: 100%; align-items: center; justify-content: space-between }
+h1 { display: inline-flex; align-items: center; gap: 9px; font-size: 1.3125rem; letter-spacing: -.8px; font-weight: 680 }
+h1 svg { width: 31px; height: 31px; color: var(--light) }
+.orientation, nav { display: flex; align-items: center; gap: 4px }
+.studio button { padding: 0 15px; color: var(--dim); font-size: 0.875rem; font-weight: 550; white-space: nowrap }
+.orientation button { border-radius: 14px }
+.orientation svg { width: 20px; height: 20px }
+.orientation [aria-pressed=true] { color: var(--paper); background: #ffffff10 }
+footer.studio { width: 100%; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px }
+nav { overflow-x: auto; max-width: 100%; scrollbar-width: none }
+nav button { flex-shrink: 0; position: relative }
+nav [aria-pressed=true] { color: var(--light) }
+nav [aria-pressed=true]::after { content: ''; position: absolute; bottom: 1px; height: 2px; left: 15px; right: 15px; border-radius: 2px; background: var(--light) }
+.studio p { color: #e3e7e7; font-size: 0.9375rem; font-weight: 470; margin-top: 5px }
+.studio small { font-size: 0.75rem; color: #a4aeb1 }
+#frame {
+  width: min(100%, max(644px, calc((100svh - 256px) * 1.77778))); aspect-ratio: 16/9; border-radius: 22px;
+  overflow: hidden; box-shadow: 0 28px 54px -21px #000b, 0 0 0 1px #ffffff1a; container-type: size;
+}
+body[data-layout="portrait"]:not(.preview):not(.zoom) #frame { width: min(100%, max(320px, calc((100svh - 252px) * .48))); aspect-ratio: 390 / 812; border-radius: 34px }
+body.preview .studio, body.zoom .studio { display: none }
+body.preview main, body.zoom main { width: 100%; height: 100dvh; min-height: 0; margin: 0; padding: 0; display: block }
+body:is(.preview,.zoom) #frame, #frame:fullscreen { width: 100%; height: 100%; min-height: 0; border-radius: 0; box-shadow: none; background-color: #000 }
+@media (max-width: 700px) {
+  main { gap: 12px; padding: 10px 0 16px }
+  header.studio { padding: 0 6px }
+  .orientation button { font-size: 0; gap: 0; padding: 0 10px }
+  #frame { min-height: 286px }
+  body[data-layout="portrait"]:not(.preview):not(.zoom) #frame { width: min(100%, 430px); aspect-ratio: 390 / 782; border-radius: 20px }
+  .studio p { max-width: 36ch; text-wrap: balance }
+}
+@media (hover: hover) {
+  .studio button:hover, #player .icon:hover, dialog button:enabled:hover { background-color: #ffffff10 }
+}
+
+/* Controls are relative to the player bounds, including an embedded player. */
+#player {
+  --inset-l: max(4.2cqw, env(safe-area-inset-left));
+  --inset-r: max(4.2cqw, env(safe-area-inset-right));
+  --inset-t: max(3.2cqh, env(safe-area-inset-top));
+  --inset-b: max(2.5cqh, env(safe-area-inset-bottom));
+  --center-y: 49%;
+  --gap: clamp(30px, 5cqw, 62px);
+  --play-size: clamp(68px, 8.6cqw, 90px);
+  --progress: 39%;
+  --from: 39%;
+  --tick: 0px;
+  position: relative; isolation: isolate; overflow: hidden; width: 100%; height: 100%;
+  background: #000; color: var(--paper); font-variant-numeric: tabular-nums;
+  user-select: none; -webkit-user-select: none;
+}
+#scene, #surface, #shade, #controls { position: absolute; inset: 0; width: 100%; height: 100% }
+#scene { object-fit: contain; object-position: center; pointer-events: none; color: transparent }
+#player.missing #scene { visibility: hidden }
+#player.missing { background: linear-gradient(164deg, #202934 0, #b37a55 30%, #25494c 45%, #061014 80%) }
+#surface { border-radius: 0; touch-action: manipulation }
+#shade, #controls, #flash { pointer-events: none }
+#shade {
+  /* On a white frame the dark area must still cover the title and the rail.
+     Keep the middle of the film clear, even on a short landscape phone. */
+  background:
+    linear-gradient(to bottom, #000306c2, #000306a6 calc(var(--inset-t) + 40px), transparent max(29%, 103px)),
+    linear-gradient(to top, #000407ed, #000407b3 calc(var(--inset-b) + 80px), transparent max(41%, 135px));
+}
+#controls, #shade { transition: opacity 160ms ease }
+#controls button, #timeline { pointer-events: auto }
+#player.clean :is(#controls,#shade) { opacity: 0; visibility: hidden }
+#player.clean #controls * { pointer-events: none }
+.top, .bottom { position: absolute; left: var(--inset-l); right: var(--inset-r) }
+.top { display: flex; gap: 7px; align-items: center; top: var(--inset-t); margin: 0 -12px }
+.film { font-weight: 610; font-size: clamp(1.125rem, 2.2cqw, 1.5rem); letter-spacing: -.5px; text-shadow: 0 1px 5px #0006; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#lock { margin-left: auto }
+.icon, .jump { color: #fff; flex-shrink: 0 }
+.icon svg { filter: drop-shadow(0 1px 3px #0004) }
+#player button:enabled:active:not(#surface) { opacity: .82 }
+#player button:enabled:active svg { transform: scale(.92) }
+.transport { display: flex; align-items: center; gap: var(--gap); position: absolute; top: var(--center-y); left: 50%; transform: translate(-50%, -50%) }
+.jump { width: 56px; height: 56px; border-radius: 50%; background-color: #040c129c; border: 1px solid #ffffff30; box-shadow: 0 3px 14px #0001 }
+.jump svg { width: 35px; height: 35px; stroke-width: 2 }
+#play {
+  width: var(--play-size); height: var(--play-size); padding: 0; border-radius: 50%; position: relative;
+  color: #10191b; background: var(--paper); box-shadow: 0 0 0 1px #0f191b8c, 0 5px 30px #08080d42;
+}
+#play svg { height: 49%; width: 49% }
+#unlock, #waiting, #flash { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; border-radius: 28px; background: #081015ed; color: #fff; font-size: 0.875rem; font-weight: 570 }
+#waiting { top: calc(var(--center-y) + var(--play-size) / 2 + 17px); display: flex; align-items: center; gap: 9px; padding: 0 6px 0 15px; font-size: 0.8125rem }
+#recover { color: var(--light); padding: 0 8px; font-size: 0.8125rem }
+#unlock { bottom: max(27px, var(--inset-b)); padding: 0 22px; border: 1px solid #ffffff4a }
+#unlock svg { width: 19px }
+#flash { top: calc(var(--center-y) - 25px); min-width: 80px; text-align: center; padding: 15px; font-size: 1.0rem }
+#player.wait #play::after {
+  content: ''; position: absolute; inset: -7px; border: 3px solid #fff4; border-radius: 50%;
+  border-color: var(--light) var(--light) transparent transparent; animation: turn .9s linear infinite;
+}
+@keyframes turn { to { transform: rotate(1turn) } }
+
+.bottom { bottom: var(--inset-b) }
+.meter { position: relative }
+#timeline { display: flex; align-items: center; touch-action: none; border-radius: 5px }
+.rail, .played { display: block; height: 4px; background-color: #ffffff75; border-radius: 6px }
+.rail { width: 100%; position: relative }
+.played { width: var(--progress); background-color: var(--light) }
+.pin, .origin {
+  position: absolute; top: 50%; left: var(--progress); height: 20px; width: 6px;
+  border-radius: 6px; background: var(--light); transform: translate(-50%, -50%); box-shadow: 0 0 0 2px #0e1418a0;
+}
+.origin { left: var(--from); background: var(--paper); display: none; width: 3px; height: 16px }
+.toolbar { display: flex; gap: 8px; align-items: center; margin: 0 -12px 0 0; font-size: 0.9375rem; font-weight: 520 }
+#elapsed, #remaining { justify-content: flex-start }
+#elapsed { font-weight: 650 }
+#remaining { color: #d3dbdc }
+.slash { color: #a7b3b5 }
+#tracks { margin-left: auto; padding: 0 8px; font-weight: 540 }
+#fullscreen svg { width: 25px; height: 25px }
+#tracks svg { width: 23px; height: 23px }
+#tracks.active svg { color: var(--light) }
+#caption {
+  position: absolute; bottom: calc(104px + var(--inset-b)); left: 50%; transform: translateX(-50%); text-wrap: balance; text-align: center;
+  font-size: clamp(.9375rem, 2.3cqw, 1.625rem); max-width: 90%; width: max-content; color: white; padding: 2px 6px; background: #000b; pointer-events: none;
+}
+.clean #caption { bottom: max(5%, var(--inset-b)) }
+
+/* A graduated ruler is rendered locally while scrubbing. */
+#player.scrub :is(.transport, #waiting, #caption) { visibility: hidden }
+#player.scrub .origin { display: block }
+#player.scrub .pin { height: 26px; width: 9px }
+#precision {
+  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); width: min(390px, 100%);
+  border-radius: 22px; padding: 16px 16px 12px; background: #091115f2; border: 1px solid #ffffff29;
+  text-align: center; box-shadow: 0 16px 30px #0004;
+}
+.hint, .score, .precise-actions { display: flex; align-items: center; justify-content: center; gap: 5px }
+.hint { color: var(--dim); font-size: 0.8125rem }
+.hint svg { width: 18px; height: 18px }
+.score { gap: 13px; margin: 2px 0 4px }
+.score strong { font-size: 2.0rem; font-weight: 580; letter-spacing: -.7px; line-height: 1.35 }
+#delta { font-size: 1.0rem; color: var(--light); font-weight: 600 }
+#ruler { position: relative; height: 32px; mask-image: linear-gradient(90deg, transparent, #000 15% 85%, transparent) }
+#ruler::before, #ruler::after {
+  position: absolute; content: ''; bottom: 4px; left: 0; width: 100%; height: 10px; background:
+  repeating-linear-gradient(to right,#a7b3b5 0 1px, transparent 1px 8px) left calc(50% + var(--tick)) bottom 0 / 8px 100%;
+}
+#ruler::after { height: 20px; background: repeating-linear-gradient(to right,#fffaf1 0 1px,transparent 1px 40px) left calc(50% + var(--tick)) bottom 0 / 40px 100% }
+#ruler i { position: absolute; left: 50%; margin-left: -1.5px; width: 3px; height: 31px; background: var(--light); border-radius: 3px; z-index: 1 }
+.precise-actions { gap: 16px; margin-top: 8px }
+#apply, #go { color: var(--ink); background: var(--light); font-weight: 650; padding-inline: 24px }
+#cancel, #close-seek { padding-inline: 12px }
+#player:not(.demo-precision) .precise-actions { display: none }
+
+/* Native modal focus, with a bottom sheet in portrait. */
+dialog {
+  position: fixed; inset: auto; left: var(--sheet-left); top: var(--sheet-top); transform: translateY(-100%); margin: 0;
+  color: var(--paper); background: #121b20; border-radius: 24px 24px 0 0; padding: 12px 22px max(16px, env(safe-area-inset-bottom));
+  border: 1px solid #ffffff1c; max-width: none; width: var(--sheet-w); max-height: var(--sheet-h); overflow-y: auto;
+  box-shadow: 0 -12px 64px #0005;
+}
+dialog::backdrop { background: #02080a83 }
+.sheet-heading, .form-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+.track-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 15px; margin-top: 12px }
+
+h2 { font-size: 1.25rem; font-weight: 640; letter-spacing: -.45px }
+#done { color: var(--light); font-weight: 610 }
+fieldset { padding: 0; border: none; min-width: 0 }
+legend { font-size: 0.875rem; color: var(--dim); margin-bottom: 8px }
+fieldset button { font-size: 1.0rem; width: 100%; padding: 0 8px; justify-content: flex-start; flex-wrap: wrap; gap: 3px; overflow-wrap: anywhere }
+fieldset button[aria-pressed=true] { color: var(--light); background: #ffb07712; font-weight: 600 }
+fieldset [aria-pressed=true]::after { content:''; margin-left: auto; width: 12px; height: 6px; border: solid var(--light); border-width: 0 0 2px 2px; transform: translateY(-2px) rotate(-45deg) }
+fieldset small { font-size: 0.75rem; display: block; flex-basis: 100%; text-align: left }
+#seek-title { padding-top: 10px }
+.numbers { display: flex; gap: 15px; margin-block: 18px 8px }
+label { text-align: center; color: var(--dim); font-size: 0.875rem }
+input { font-size: 1.625rem; font-weight: 550; text-align: center; width: 100%; color: var(--paper); background: #ffffff0f; border-radius: 10px; display: block; height: 55px; margin-top: 7px }
+#seek-error { color: var(--light); font-size: 0.875rem; margin: 8px 0 }
+.form-actions { margin-top: 15px }
+
+@container (max-width: 580px) {
+  #player { --inset-l: max(20px, env(safe-area-inset-left)); --inset-r: max(20px, env(safe-area-inset-right)) }
+  #tracks span { display: none }
+  #tracks { padding: 0 }
+  .toolbar { gap: 6px; font-size: 0.875rem }
+  #remaining { margin-right: auto }
+  .film { font-size: 1.0625rem }
+  #precision { border-radius: 18px }
+  dialog { padding-inline: 16px }
+  h2 { font-size: 1.125rem }
+  .track-list { gap: 10px }
+}
+@container (aspect-ratio < 1 / 1) {
+  #player {
+    --center-y: 69%; --gap: clamp(20px, 8.4cqw, 52px); --inset-b: max(4.4cqh,env(safe-area-inset-bottom));
+    --inset-l: max(6.1cqw, env(safe-area-inset-left)); --inset-r: max(6.1cqw, env(safe-area-inset-right));
+    background: radial-gradient(ellipse at 70% 5%, #281e18 0%, transparent 36%),
+      radial-gradient(ellipse at 25% 44%, #1b3236, transparent 55%), #090e12;
+  }
+  #player:not(.cover) #scene { top: 10%; height: 49% }
+  #shade { background: none }
+  #player.clean:not(.cover) { background: #000 }
+  #player.cover #scene { object-fit: cover; object-position: 76% center }
+  .cover #shade { background: linear-gradient(180deg,#03090db8, #03090d9c calc(var(--inset-t) + 36px), transparent 22%, transparent 37%,#02070b97 55%,#04090df5 85%) }
+  .cover .film { display: none }
+  .poster-title {
+    position: absolute; isolation: isolate; left: var(--inset-l); right: var(--inset-r); bottom: calc(100% - var(--center-y) + var(--play-size) / 2 + 5.2cqh);
+    font: 500 clamp(32px, 11.6cqw, 60px)/1.08 Georgia, "Times New Roman", serif;
+    letter-spacing: -.055em; text-shadow: 0 2px 12px #0005;
+  }
+  .poster-title::before {
+    content: ''; position: absolute; inset: -96px -25px -65px -152px; z-index: -1;
+    background: radial-gradient(ellipse closest-side at center,#030607d0 10%, #070909a8 50%, transparent);
+  }
+  .poster-title span { display: block; width: fit-content; font: 610 .6875rem/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--light); text-transform: uppercase; letter-spacing: .14em; margin-bottom: 8px }
+  .meter { margin-bottom: 7px }
+  #caption, .clean #caption { bottom: 43%; font-size: 0.9375rem }
+  #player.scrub .poster-title { display: none }
+}
+@container (aspect-ratio < 1 / 1) and (height < 730px) {
+  #player { --center-y: 63%; --inset-b: max(10px,env(safe-area-inset-bottom)) }
+  #player:not(.cover) #scene { top: 10%; height: 41% }
+  #caption, .clean #caption { bottom: 49% }
+  .poster-title { bottom: 48% }
+  #waiting { top: calc(var(--center-y) + 41px) }
+}
+@container (height < 430px) {
+  #player { --center-y: 47%; --inset-t: max(5px,env(safe-area-inset-top)); --inset-b: max(4px,env(safe-area-inset-bottom)); --play-size: 64px }
+  .jump { height: 52px; width: 52px }
+  .jump svg { width: 33px; height: 33px }
+  #waiting { top: calc(var(--center-y) + 45px) }
+  #precision { padding-block: 9px }
+  .precise-actions { margin-top: 4px }
+  .score strong { font-size: 1.625rem }
+  .hint { font-size: 0.75rem }
+  .meter { margin-bottom: 0 }
+
+  #caption { bottom: 85px }
+}
+@container (height < 368px) {
+  #player.waiting-state .transport { top: 40% }
+  #player.waiting-state #waiting { top: calc(40% + 43px) }
+  #precision { bottom: 100% }
+  #player.demo-precision .hint { display: none }
+}
+@container (orientation: landscape) {
+  .poster-title { display: none }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important }
+}
+
+/* A large text setting spends a second row before shrinking a hit area. */
+#elapsed, #remaining, #done { flex-shrink: 0 }
+@container (width < 38em) {
+  #tracks span { display: none }
+}
+@container (width < 14em) {
+  #player { --center-y: min(64%, calc(100% - var(--inset-b) - 246px)) }
+  .meter { margin-bottom: 0 }
+  .toolbar { flex-wrap: wrap; row-gap: 0; margin-right: 0 }
+  .toolbar::after { content: ''; width: 100%; order: 1 }
+  #tracks, #fullscreen { order: 2; margin-left: 0 }
+  #tracks { margin-right: auto }
+  .poster-title { bottom: calc(100% - var(--center-y) + var(--play-size) / 2 + 3.6cqh) }
+  .poster-title span { max-width: 100%; letter-spacing: .07em }
+  #waiting { top: calc(var(--center-y) + var(--play-size) / 2 + 9px) }
+  .track-list { grid-template-columns: 1fr }
+  .sheet-heading { position: sticky; top: -12px; background: #121b20; z-index: 1 }
+  .precise-actions, .form-actions { gap: 5px }
+  #apply, #cancel, #close-seek, #go { padding-inline: 5px }
+  .numbers { flex-direction: column; gap: 9px }
+  .numbers label { display: flex; justify-content: space-between; align-items: center }
+  .numbers input { width: 44%; margin: 0 }
+}
+@container (aspect-ratio < 1 / 1) and (height < 535px) {
+  #player { --center-y: 55% }
+  #player:not(.cover) #scene { top: 12%; height: 33% }
+  .poster-title { bottom: calc(100% - var(--center-y) + var(--play-size) / 2 + 3cqh) }
+  #caption, .clean #caption { bottom: 55% }
+}
+@container (width < 14em) and (height < 535px) {
+  #player { --center-y: calc(100% - var(--inset-b) - 246px) }
+  #player:not(.cover) #scene { top: 13%; height: 25% }
+}
+@container (height < 13em) {
+  #player.scrub .top { visibility: hidden }
+  #player.demo-precision .hint { display: none }
+}
+.score { flex-wrap: wrap }
+.score strong { font-size: min(2rem,12cqw) }
+#delta { font-size: min(1rem, 6cqw) }
+@container (orientation: landscape) and (height > 18em) {
+  .cover .film::before {
+    content: 'Resume watching'; display: block; color: var(--light); text-transform: uppercase;
+    font-weight: 610; font-size: .625rem; letter-spacing: .12em; margin-bottom: 2px;
+  }
+}

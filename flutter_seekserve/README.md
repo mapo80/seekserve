@@ -1,52 +1,83 @@
 # flutter_seekserve
 
-Dart bindings to the SeekServe engine: an FFI plugin over its C API (`seekserve_c.h`), with the models of what the engine says as JSON. The engine itself is described in the [README of the repository](../README.md) and in [docs/C_API.md](../docs/C_API.md).
+**Dart FFI bindings for the SeekServe engine.** One `SeekServeClient` owns a native engine, the local HTTP server and a stream of typed events. The [player UI](../flutter_seekserve_ui/) and [media libraries](../external/media_kit/) are separate packages. An app with an existing Android service can keep its JNI integration and use the Dart models without starting a second engine.
 
-## What it gives
+[SDK reference](../docs/SDK_REFERENCE.md#flutter-plugin) · [C API](../docs/C_API.md) · [Flutter app integration](../docs/benchmarks/consumers.md#git-integration) · [Performance tests](../README.md#streaming-performance)
 
-| | |
+| Interface | Responsibility |
 |---|---|
-| `SeekServeClient` | One engine: start and stop the servers, add, pause, resume and remove torrents, list and select files, the stream URL, the status, the proxy, and the events as a `Stream<SeekServeEvent>` |
-| `TorrentStatus`, `FileInfo`, `StreamReads`, `WaitPiece` | The engine's JSON, read field by field: a key an older library does not send is null |
-| `SeekServeConfig` | The keys of `ss_engine_create` used by a Flutter app; the engine reads more of them |
-| `SeekServeException` | An error code of the C API, with its message |
+| `SeekServeClient` | Manage torrents, select a file, prepare the next file, get a stream URL, observe status and control the proxy |
+| `TorrentStatus`, `FileInfo`, `StreamReads`, `WaitPiece` | Parse engine responses with optional fields for data the engine did not supply |
+| `SeekServeConfig` | Configure the save path, ports, token and other supported engine settings |
+| `SeekServeException` | Report the native error code and message |
+
+## Open a file
+
+Register for metadata before calling `addTorrent`. Choose the file from `listFiles`. Keep the engine alive until playback finishes. The [complete example](../docs/SDK_REFERENCE.md#flutter-plugin) includes the metadata wait and disposal.
 
 ```dart
 import 'package:flutter_seekserve/seekserve.dart';
 
 final client = SeekServeClient(config: SeekServeConfig(savePath: folder));
 client.startServer();
-final id = client.addTorrent(magnet);
-client.events.listen((event) { /* MetadataReceived, FileCompleted, ... */ });
-// once the metadata are there
-client.selectFile(id, 0);
-final url = client.getStreamUrl(id, 0);
-// at the end
+final subscription = client.events.listen(onEngineEvent);
+final id = client.addTorrent(source);
+
+// Run after metadata is available and the user has selected an index.
+client.selectFile(id, index);
+final url = client.getStreamUrl(id, index);
+
+// After the player has released the stream.
+await subscription.cancel();
 client.dispose();
 ```
 
-Every call goes into native code on the isolate that makes it: they are short, except the creation and the end of the engine.
+Calls into the native library run on the calling isolate. Engine startup and shutdown can take longer than a frame. Avoid them in widget builds and gesture handlers. The client preserves all 64 hexadecimal digits of v2 IDs. Shutdown stops new callbacks, frees queued native messages and closes the Dart listener after the queue drains.
 
-The client does not cover the whole C API: the start outside the download queue, the recheck, the trackers taken away, the ends of the next file fetched ahead, the shares for a TV and the upload gear have no method here. The Android app that uses SeekServe runs the engine in a service of its own, through JNI, and takes from this package its models.
+The [native integration](../docs/SDK_REFERENCE.md#c-api) also supports pairing a magnet with local metadata, rechecking files, TV shares and upload scheduling.
 
-## Native library
+## Prepare the next episode
 
-The libraries are not in the repository. From its root:
+If the next file is known, set `startupFocusBytes` on the existing client's configuration at creation time. For example, `SeekServeConfig(savePath: folder, startupFocusBytes: 1024 * 1024)` requests 1 MiB per end. A positive value also prioritizes startup and distant seeks on the active stream. The default is zero, which disables both behaviors.
 
-```bash
-./scripts/build-flutter-natives.sh
+```dart
+import 'package:flutter_seekserve/seekserve.dart';
+
+// After metadata arrives, while another file in the same torrent plays.
+void prepareNext(SeekServeClient client, String id, int nextIndex) {
+  client.fetchEndsAhead(id, nextIndex);
+}
+
+// Check in the app's regular status update.
+bool bothEndsReady(SeekServeClient client, String id, int nextIndex) {
+  final status = client.getStatus(id);
+  return status.endsAheadFile == nextIndex && status.endsAheadLeft == 0;
+}
 ```
 
-It puts `libseekserve.so` in `android/src/main/jniLibs/` and the XCFramework in `ios/Frameworks/`. The bindings come from `native_header/seekserve_c.h`, a copy of the engine's header made by hand: today it is older, and lacks the functions named above. To bind a new one, copy the header there and generate them again:
+The current reader stays open. Missing status fields mean readiness is unknown. A zero count for the matching file means the pieces covering both ends are present. The middle may still need downloading. To download the entire file in the background, use `setWantedFiles(id, readerFile: current, backgroundFile: nextIndex)`. See [prefetch behavior and limits](../docs/SDK_REFERENCE.md#prefetch-the-next-file).
+
+## Build the engine
+
+From the repository root, run `./scripts/build-flutter-natives.sh android` for Android or `./scripts/build-flutter-natives.sh ios` for iOS. The Android output belongs under `android/src/main/jniLibs/` and the XCFramework under `ios/Frameworks/`. Native outputs are generated locally. See the [toolchain and build instructions](../README.md#build-on-another-mac).
+
+`native_header/seekserve_c.h` is the binding input for this subset. To change it, review the exported signatures against the engine header and regenerate the bindings with `dart run ffigen --config ffigen.yaml`. Verify all consuming apps against the same revision.
+
+## Test
 
 ```bash
-dart run ffigen --config ffigen.yaml
-```
-
-## Tests
-
-```bash
+flutter pub get
 flutter test
 ```
 
-Only the models: nothing native is loaded, nothing goes on the network.
+The suite includes model checks and a [native event test](test/native_events_test.dart) that compiles a C++17 fixture and runs it in a separate Dart VM. It checks worker-thread callbacks, invalid JSON, initialization failure, queued buffers and shutdown. Tests use local data. Run the [real engine loopback fixture](test/native/loopback.dart) as well after building the host shared library.
+
+```bash
+# From this package, on macOS with the slim host build.
+dart run test/native/loopback.dart "$PWD/../build/slim/seekserve-capi/libseekserve.dylib"
+dart run test/native/prefetch.dart "$PWD/../build/slim/seekserve-capi/libseekserve.dylib"
+```
+
+The first fixture verifies metadata, byte ranges, events and a v2 identifier. The [prefetch fixture](test/native/prefetch.dart) compares files at identical download progress with different pieces present. It checks status, native errors and continued HTTP reads on the original URL. Both fixtures use private synthetic data and a closed loopback proxy. The [Android lab](../tests/android_visible/README.md) measures playback through a separate release APK.
+
+On a Mac with Xcode, run `python3 test/native/ios_symbols.py`. This [link test](test/native/ios_symbols.py) builds an unsigned arm64 iOS image with stub functions and verifies every generated FFI symbol survives dead stripping. It requires neither an XCFramework nor a simulator.
