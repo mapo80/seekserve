@@ -1,0 +1,22 @@
+name: playerlab
+description: SeekServe Android loopback playback benchmark
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.10.8
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_seekserve_ui:
+    path: ../../flutter_seekserve_ui
+  media_kit:
+    path: ../../external/media_kit/media_kit
+  media_kit_video:
+    path: ../../external/media_kit/media_kit_video
+  media_kit_libs_android_video:
+    path: ../../external/media_kit/media_kit_libs_android_video
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true

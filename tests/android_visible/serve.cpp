@@ -15,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 #include <time.h>
 #include <poll.h>
 
@@ -79,6 +80,7 @@ std::string select(SeekServeEngine* e, const char* id) {
 int warm(bool ui) {
     auto engine = create(fs::current_path(), 1);
     if (!engine || ss_start_server(engine.get(), 0, nullptr) != SS_OK) return 1;
+    std::vector<std::string> ids;
     for (auto path : {"fast.mp4.torrent", "tail.mp4.torrent", "film.mkv.torrent", "ui.mkv.torrent"}) {
         if (ui != (path[0]=='u')) continue;
         char id[128];
@@ -94,11 +96,28 @@ int warm(bool ui) {
         }
         auto url = select(engine.get(), id);
         if (url.empty()) return 5;
+        ids.emplace_back(id);
         std::printf("FILM %s %s\n", path, url.c_str());
     }
     std::puts("READY");
     std::fflush(stdout);
-    (void)std::getchar();
+    // Timing runs close stdin without sending anything. A separate diagnostic
+    // run requests counters by chart index. Never export URLs or full status.
+    for (int c; (c = std::getchar()) != EOF;) {
+        if (c < '0' || static_cast<std::size_t>(c - '0') >= ids.size()) return 6;
+        char* status = nullptr;
+        if (ss_get_status(engine.get(), ids[c - '0'].c_str(), &status) != SS_OK || !status) return 7;
+        const auto report = json::parse(status);
+        ss_free_string(status);
+        json counters;
+        counters["ns"] = now_ns();
+        for (auto key : {"range_requests", "disk_reads", "piece_reads", "read_timeouts"}) {
+            if (!report.contains(key) || !report[key].is_number_integer()) return 8;
+            counters[key] = report[key];
+        }
+        std::puts(counters.dump().c_str());
+        std::fflush(stdout);
+    }
     return 0;
 }
 

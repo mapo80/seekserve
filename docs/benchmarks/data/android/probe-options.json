@@ -1,0 +1,412 @@
+[
+  {
+    "label": "00-base-fast.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1005962626770,
+        "visible_ns": 1008090040958,
+        "ms": 2127.414,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1008090938230,
+        "present_ms": 2128.311
+      }
+    ]
+  },
+  {
+    "label": "00-bytes-fast.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0,demuxer-lavf-probesize=65536,demuxer-lavf-analyzeduration=0.1",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1032729324825,
+        "visible_ns": 1034974576875,
+        "ms": 2245.252,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1034977872784,
+        "present_ms": 2248.548
+      }
+    ]
+  },
+  {
+    "label": "00-probe-fast.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0,demuxer-lavf-probe-info=no",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1019939269068,
+        "visible_ns": 1022071137958,
+        "ms": 2131.869,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1022071705736,
+        "present_ms": 2132.437
+      }
+    ]
+  },
+  {
+    "label": "00-resume-fast.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0,cache-pause-initial=no,cache-pause-wait=0.1",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1049371459999,
+        "visible_ns": 1051881604750,
+        "ms": 2510.145,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1051889319292,
+        "present_ms": 2517.859
+      }
+    ]
+  },
+  {
+    "label": "01-base-film.mkv",
+    "mode": "direct",
+    "options": "network-timeout=0",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1109526954361,
+        "visible_ns": 1112079459833,
+        "ms": 2552.505,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1112083949279,
+        "present_ms": 2556.995
+      }
+    ]
+  },
+  {
+    "label": "01-bytes-film.mkv",
+    "mode": "direct",
+    "options": "network-timeout=0,demuxer-lavf-probesize=65536,demuxer-lavf-analyzeduration=0.1",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1077146102429,
+        "visible_ns": 1080289740208,
+        "ms": 3143.638,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1080293541389,
+        "present_ms": 3147.439
+      }
+    ]
+  },
+  {
+    "label": "01-probe-film.mkv",
+    "mode": "direct",
+    "options": "network-timeout=0,demuxer-lavf-probe-info=no",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1090665408394,
+        "visible_ns": 1093566527584,
+        "ms": 2901.119,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1093570227979,
+        "present_ms": 2904.82
+      }
+    ]
+  },
+  {
+    "label": "01-resume-film.mkv",
+    "mode": "direct",
+    "options": "network-timeout=0,cache-pause-initial=no,cache-pause-wait=0.1",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1063647385089,
+        "visible_ns": 1067248246583,
+        "ms": 3600.861,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1067248785007,
+        "present_ms": 3601.4
+      }
+    ]
+  },
+  {
+    "label": "02-base-tail.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0",
+    "measured": false,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1186995697731,
+        "visible_ns": 1191085757750,
+        "ms": 4090.06,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1191086150567,
+        "present_ms": 4090.453
+      }
+    ]
+  },
+  {
+    "label": "02-bytes-tail.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0,demuxer-lavf-probesize=65536,demuxer-lavf-analyzeduration=0.1",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1143539819169,
+        "visible_ns": 1146133314875,
+        "ms": 2593.496,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1146133962170,
+        "present_ms": 2594.143
+      }
+    ]
+  },
+  {
+    "label": "02-probe-tail.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0,demuxer-lavf-probe-info=no",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1126592658994,
+        "visible_ns": 1130118696917,
+        "ms": 3526.038,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1130119715621,
+        "present_ms": 3527.057
+      }
+    ]
+  },
+  {
+    "label": "02-resume-tail.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0,cache-pause-initial=no,cache-pause-wait=0.1",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1160619351761,
+        "visible_ns": 1164420943666,
+        "ms": 3801.592,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1164421577471,
+        "present_ms": 3802.226
+      }
+    ]
+  },
+  {
+    "label": "03-base-fast.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1203182065364,
+        "visible_ns": 1205921896750,
+        "ms": 2739.831,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1205929564406,
+        "present_ms": 2747.499
+      }
+    ]
+  },
+  {
+    "label": "03-bytes-fast.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0,demuxer-lavf-probesize=65536,demuxer-lavf-analyzeduration=0.1",
+    "measured": false,
+    "frames": null
+  },
+  {
+    "label": "03-probe-fast.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0,demuxer-lavf-probe-info=no",
+    "measured": false,
+    "frames": null
+  },
+  {
+    "label": "03-resume-fast.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0,cache-pause-initial=no,cache-pause-wait=0.1",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1217733873454,
+        "visible_ns": 1219881770875,
+        "ms": 2147.897,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1219882326455,
+        "present_ms": 2148.453
+      }
+    ]
+  },
+  {
+    "label": "04-base-film.mkv",
+    "mode": "direct",
+    "options": "network-timeout=0",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1292538651198,
+        "visible_ns": 1296017702416,
+        "ms": 3479.051,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1296018261825,
+        "present_ms": 3479.611
+      }
+    ]
+  },
+  {
+    "label": "04-bytes-film.mkv",
+    "mode": "direct",
+    "options": "network-timeout=0,demuxer-lavf-probesize=65536,demuxer-lavf-analyzeduration=0.1",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1258205233015,
+        "visible_ns": 1261380588834,
+        "ms": 3175.356,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1261380842600,
+        "present_ms": 3175.61
+      }
+    ]
+  },
+  {
+    "label": "04-probe-film.mkv",
+    "mode": "direct",
+    "options": "network-timeout=0,demuxer-lavf-probe-info=no",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1310132164957,
+        "visible_ns": 1312530180875,
+        "ms": 2398.016,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1312530405583,
+        "present_ms": 2398.241
+      }
+    ]
+  },
+  {
+    "label": "04-resume-film.mkv",
+    "mode": "direct",
+    "options": "network-timeout=0,cache-pause-initial=no,cache-pause-wait=0.1",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1275842443940,
+        "visible_ns": 1278621942709,
+        "ms": 2779.499,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1278628180024,
+        "present_ms": 2785.736
+      }
+    ]
+  },
+  {
+    "label": "05-base-tail.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1360907686898,
+        "visible_ns": 1363408840834,
+        "ms": 2501.154,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1363414496983,
+        "present_ms": 2506.81
+      }
+    ]
+  },
+  {
+    "label": "05-bytes-tail.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0,demuxer-lavf-probesize=65536,demuxer-lavf-analyzeduration=0.1",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1389062577244,
+        "visible_ns": 1393131077667,
+        "ms": 4068.5,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1393131579621,
+        "present_ms": 4069.002
+      }
+    ]
+  },
+  {
+    "label": "05-probe-tail.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0,demuxer-lavf-probe-info=no",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1329086664008,
+        "visible_ns": 1332810145292,
+        "ms": 3723.481,
+        "frame": 0,
+        "exact": true,
+        "present_ns": 1332812115802,
+        "present_ms": 3725.452
+      }
+    ]
+  },
+  {
+    "label": "05-resume-tail.mp4",
+    "mode": "direct",
+    "options": "network-timeout=0,cache-pause-initial=no,cache-pause-wait=0.1",
+    "measured": true,
+    "frames": [
+      {
+        "target_ms": 0,
+        "start_ns": 1376354036738,
+        "visible_ns": 1379899649792,
+        "ms": 3545.613,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1379900446448,
+        "present_ms": 3546.41
+      }
+    ]
+  }
+]

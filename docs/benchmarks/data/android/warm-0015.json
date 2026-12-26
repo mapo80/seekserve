@@ -1,0 +1,52 @@
+[
+  {
+    "target_ms": 0,
+    "start_ns": 3629194543104,
+    "visible_ns": 3629396862833,
+    "ms": 202.32,
+    "frame": 1,
+    "exact": false,
+    "present_ns": 3629397230521,
+    "present_ms": 202.687
+  },
+  {
+    "target_ms": 31375,
+    "start_ns": 3632596542564,
+    "visible_ns": 3632662902833,
+    "ms": 66.36,
+    "frame": 753,
+    "exact": true,
+    "present_ns": 3632663118480,
+    "present_ms": 66.576
+  },
+  {
+    "target_ms": 8625,
+    "start_ns": 3634548394149,
+    "visible_ns": 3634634256833,
+    "ms": 85.863,
+    "frame": 207,
+    "exact": true,
+    "present_ns": 3634634614899,
+    "present_ms": 86.221
+  },
+  {
+    "target_ms": 35125,
+    "start_ns": 3636500897941,
+    "visible_ns": 3636566027833,
+    "ms": 65.13,
+    "frame": 843,
+    "exact": true,
+    "present_ns": 3636566826983,
+    "present_ms": 65.929
+  },
+  {
+    "target_ms": 17625,
+    "start_ns": 3638480562359,
+    "visible_ns": 3638732557833,
+    "ms": 251.995,
+    "frame": 423,
+    "exact": true,
+    "present_ns": 3638733560317,
+    "present_ms": 252.998
+  }
+]

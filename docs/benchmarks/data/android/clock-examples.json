@@ -1,0 +1,100 @@
+{
+  "prepared": {
+    "rows": [
+      {
+        "target_ms": 0,
+        "start_ns": 1652039273912,
+        "visible_ns": 1652167174709,
+        "ms": 127.901,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1652167351412,
+        "present_ms": 128.077
+      }
+    ],
+    "timing": {
+      "add_ns": 1645760815118,
+      "select_ms": 0.285,
+      "open_ms": 1.58,
+      "visible_ms": 129.481,
+      "preparation_ms": 2858.976,
+      "idle_ms": 3417.903,
+      "tap_to_visible_ms": 130.441
+    }
+  },
+  "cold": {
+    "rows": [
+      {
+        "target_ms": 0,
+        "start_ns": 1663545643626,
+        "visible_ns": 1665352970958,
+        "ms": 1807.327,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1665353288835,
+        "present_ms": 1807.645
+      }
+    ],
+    "timing": {
+      "add_ns": 1663335099376,
+      "select_ms": 209.386,
+      "open_ms": 210.544,
+      "visible_ms": 2017.872,
+      "tap_to_visible_ms": 2020.109
+    }
+  },
+  "warm": {
+    "rows": [
+      {
+        "target_ms": 0,
+        "start_ns": 1630852415402,
+        "visible_ns": 1631120630875,
+        "ms": 268.215,
+        "frame": 1,
+        "exact": false,
+        "present_ns": 1631120920152,
+        "present_ms": 268.505
+      },
+      {
+        "target_ms": 31375,
+        "start_ns": 1634154652029,
+        "visible_ns": 1634253423875,
+        "ms": 98.772,
+        "frame": 753,
+        "exact": true,
+        "present_ns": 1634253999029,
+        "present_ms": 99.347
+      },
+      {
+        "target_ms": 8625,
+        "start_ns": 1636456741863,
+        "visible_ns": 1636518482875,
+        "ms": 61.741,
+        "frame": 207,
+        "exact": true,
+        "present_ns": 1636518769821,
+        "present_ms": 62.028
+      },
+      {
+        "target_ms": 35125,
+        "start_ns": 1638758396406,
+        "visible_ns": 1638835213875,
+        "ms": 76.817,
+        "frame": 843,
+        "exact": true,
+        "present_ns": 1638835555489,
+        "present_ms": 77.159
+      },
+      {
+        "target_ms": 17625,
+        "start_ns": 1641059815657,
+        "visible_ns": 1641118282875,
+        "ms": 58.467,
+        "frame": 423,
+        "exact": true,
+        "present_ns": 1641118638907,
+        "present_ms": 58.823
+      }
+    ]
+  }
+}

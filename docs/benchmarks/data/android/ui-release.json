@@ -1,0 +1,662 @@
+[
+  {
+    "run": "ui-v11-01",
+    "load1": 21.46,
+    "refresh_ns": 16666666,
+    "phases": [
+      {
+        "name": "controls",
+        "duration_us": 1050000,
+        "moves": 0,
+        "frames": 50,
+        "ui_us": {
+          "p50": 188,
+          "p95": 730,
+          "p99": 816,
+          "p100": 816
+        },
+        "raster_us": {
+          "p50": 1028,
+          "p95": 2214,
+          "p99": 3989,
+          "p100": 3989
+        },
+        "total_us": {
+          "p50": 2985,
+          "p95": 8626,
+          "p99": 8864,
+          "p100": 8864
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 0,
+        "missed_vsync": null,
+        "presents": 50,
+        "present_hz": null,
+        "present_gaps": null,
+        "passed": true
+      },
+      {
+        "name": "drag",
+        "duration_us": 3000000,
+        "moves": 180,
+        "frames": 180,
+        "ui_us": {
+          "p50": 482,
+          "p95": 1122,
+          "p99": 2158,
+          "p100": 3456
+        },
+        "raster_us": {
+          "p50": 16491,
+          "p95": 18494,
+          "p99": 25757,
+          "p100": 26200
+        },
+        "total_us": {
+          "p50": 18908,
+          "p95": 20852,
+          "p99": 27262,
+          "p100": 32259
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 73,
+        "missed_vsync": 0,
+        "presents": 179,
+        "present_hz": 59.657,
+        "present_gaps": 3,
+        "passed": false
+      },
+      {
+        "name": "fine",
+        "duration_us": 3083333,
+        "moves": 180,
+        "frames": 180,
+        "ui_us": {
+          "p50": 406,
+          "p95": 1275,
+          "p99": 1957,
+          "p100": 2532
+        },
+        "raster_us": {
+          "p50": 1048,
+          "p95": 17255,
+          "p99": 21812,
+          "p100": 65617
+        },
+        "total_us": {
+          "p50": 2889,
+          "p95": 21420,
+          "p99": 71332,
+          "p100": 114228
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 14,
+        "missed_vsync": 5,
+        "presents": 179,
+        "present_hz": 57.963,
+        "present_gaps": 6,
+        "passed": false
+      },
+      {
+        "name": "tracks",
+        "duration_us": 1233334,
+        "moves": 0,
+        "frames": 17,
+        "ui_us": {
+          "p50": 818,
+          "p95": 46641,
+          "p99": 46641,
+          "p100": 46641
+        },
+        "raster_us": {
+          "p50": 59306,
+          "p95": 207139,
+          "p99": 207139,
+          "p100": 207139
+        },
+        "total_us": {
+          "p50": 122915,
+          "p95": 342014,
+          "p99": 342014,
+          "p100": 342014
+        },
+        "ui_over_budget": 2,
+        "raster_over_budget": 16,
+        "missed_vsync": null,
+        "presents": 17,
+        "present_hz": null,
+        "present_gaps": null,
+        "passed": false
+      }
+    ],
+    "passed": false
+  },
+  {
+    "run": "ui-v11-02",
+    "load1": 68.46,
+    "refresh_ns": 16666666,
+    "phases": [
+      {
+        "name": "controls",
+        "duration_us": 1100000,
+        "moves": 0,
+        "frames": 44,
+        "ui_us": {
+          "p50": 394,
+          "p95": 4767,
+          "p99": 24395,
+          "p100": 24395
+        },
+        "raster_us": {
+          "p50": 7171,
+          "p95": 41309,
+          "p99": 71196,
+          "p100": 71196
+        },
+        "total_us": {
+          "p50": 19004,
+          "p95": 67565,
+          "p99": 100964,
+          "p100": 100964
+        },
+        "ui_over_budget": 2,
+        "raster_over_budget": 16,
+        "missed_vsync": null,
+        "presents": 43,
+        "present_hz": null,
+        "present_gaps": null,
+        "passed": false
+      },
+      {
+        "name": "drag",
+        "duration_us": 4516667,
+        "moves": 180,
+        "frames": 180,
+        "ui_us": {
+          "p50": 991,
+          "p95": 7568,
+          "p99": 47567,
+          "p100": 58256
+        },
+        "raster_us": {
+          "p50": 17050,
+          "p95": 49726,
+          "p99": 110852,
+          "p100": 195653
+        },
+        "total_us": {
+          "p50": 30541,
+          "p95": 110668,
+          "p99": 211760,
+          "p100": 248630
+        },
+        "ui_over_budget": 6,
+        "raster_over_budget": 99,
+        "missed_vsync": 89,
+        "presents": 181,
+        "present_hz": 40.035,
+        "present_gaps": 103,
+        "passed": false
+      },
+      {
+        "name": "fine",
+        "duration_us": 3533334,
+        "moves": 180,
+        "frames": 180,
+        "ui_us": {
+          "p50": 704,
+          "p95": 2858,
+          "p99": 11654,
+          "p100": 14623
+        },
+        "raster_us": {
+          "p50": 16322,
+          "p95": 32551,
+          "p99": 71375,
+          "p100": 72826
+        },
+        "total_us": {
+          "p50": 21006,
+          "p95": 57329,
+          "p99": 133717,
+          "p100": 143691
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 82,
+        "missed_vsync": 32,
+        "presents": 180,
+        "present_hz": 50.898,
+        "present_gaps": 41,
+        "passed": false
+      },
+      {
+        "name": "tracks",
+        "duration_us": 1066667,
+        "moves": 0,
+        "frames": 44,
+        "ui_us": {
+          "p50": 379,
+          "p95": 1140,
+          "p99": 1716,
+          "p100": 1716
+        },
+        "raster_us": {
+          "p50": 2683,
+          "p95": 17279,
+          "p99": 29217,
+          "p100": 29217
+        },
+        "total_us": {
+          "p50": 6092,
+          "p95": 25273,
+          "p99": 32226,
+          "p100": 32226
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 3,
+        "missed_vsync": null,
+        "presents": 44,
+        "present_hz": null,
+        "present_gaps": null,
+        "passed": false
+      }
+    ],
+    "passed": false
+  },
+  {
+    "run": "ui-v11-03",
+    "load1": 152.75,
+    "refresh_ns": 16666666,
+    "phases": [
+      {
+        "name": "controls",
+        "duration_us": 1066666,
+        "moves": 0,
+        "frames": 49,
+        "ui_us": {
+          "p50": 461,
+          "p95": 1531,
+          "p99": 5969,
+          "p100": 5969
+        },
+        "raster_us": {
+          "p50": 7170,
+          "p95": 27209,
+          "p99": 77360,
+          "p100": 77360
+        },
+        "total_us": {
+          "p50": 13506,
+          "p95": 50079,
+          "p99": 86903,
+          "p100": 86903
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 12,
+        "missed_vsync": null,
+        "presents": 49,
+        "present_hz": null,
+        "present_gaps": null,
+        "passed": false
+      },
+      {
+        "name": "drag",
+        "duration_us": 3100000,
+        "moves": 180,
+        "frames": 180,
+        "ui_us": {
+          "p50": 822,
+          "p95": 2223,
+          "p99": 5725,
+          "p100": 5966
+        },
+        "raster_us": {
+          "p50": 16286,
+          "p95": 23337,
+          "p99": 32568,
+          "p100": 62204
+        },
+        "total_us": {
+          "p50": 20170,
+          "p95": 30397,
+          "p99": 62248,
+          "p100": 87937
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 74,
+        "missed_vsync": 6,
+        "presents": 179,
+        "present_hz": 58.097,
+        "present_gaps": 11,
+        "passed": false
+      },
+      {
+        "name": "fine",
+        "duration_us": 3133333,
+        "moves": 180,
+        "frames": 180,
+        "ui_us": {
+          "p50": 708,
+          "p95": 2044,
+          "p99": 3647,
+          "p100": 7901
+        },
+        "raster_us": {
+          "p50": 13593,
+          "p95": 21556,
+          "p99": 36603,
+          "p100": 86776
+        },
+        "total_us": {
+          "p50": 20523,
+          "p95": 31007,
+          "p99": 85272,
+          "p100": 93445
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 55,
+        "missed_vsync": 8,
+        "presents": 179,
+        "present_hz": 57.101,
+        "present_gaps": 12,
+        "passed": false
+      },
+      {
+        "name": "tracks",
+        "duration_us": 1066667,
+        "moves": 0,
+        "frames": 44,
+        "ui_us": {
+          "p50": 268,
+          "p95": 969,
+          "p99": 1935,
+          "p100": 1935
+        },
+        "raster_us": {
+          "p50": 1359,
+          "p95": 4046,
+          "p99": 10465,
+          "p100": 10465
+        },
+        "total_us": {
+          "p50": 3689,
+          "p95": 8121,
+          "p99": 12253,
+          "p100": 12253
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 0,
+        "missed_vsync": null,
+        "presents": 44,
+        "present_hz": null,
+        "present_gaps": null,
+        "passed": true
+      }
+    ],
+    "passed": false
+  },
+  {
+    "run": "ui-v11-04",
+    "load1": 118.54,
+    "refresh_ns": 16666666,
+    "phases": [
+      {
+        "name": "controls",
+        "duration_us": 1066667,
+        "moves": 0,
+        "frames": 45,
+        "ui_us": {
+          "p50": 468,
+          "p95": 1958,
+          "p99": 5959,
+          "p100": 5959
+        },
+        "raster_us": {
+          "p50": 3393,
+          "p95": 27058,
+          "p99": 44457,
+          "p100": 44457
+        },
+        "total_us": {
+          "p50": 7028,
+          "p95": 60074,
+          "p99": 73674,
+          "p100": 73674
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 9,
+        "missed_vsync": null,
+        "presents": 45,
+        "present_hz": null,
+        "present_gaps": null,
+        "passed": false
+      },
+      {
+        "name": "drag",
+        "duration_us": 3216667,
+        "moves": 180,
+        "frames": 180,
+        "ui_us": {
+          "p50": 834,
+          "p95": 2875,
+          "p99": 4362,
+          "p100": 5640
+        },
+        "raster_us": {
+          "p50": 16641,
+          "p95": 23128,
+          "p99": 77482,
+          "p100": 109941
+        },
+        "total_us": {
+          "p50": 20390,
+          "p95": 38658,
+          "p99": 116224,
+          "p100": 175297
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 88,
+        "missed_vsync": 13,
+        "presents": 180,
+        "present_hz": 55.967,
+        "present_gaps": 17,
+        "passed": false
+      },
+      {
+        "name": "fine",
+        "duration_us": 3383333,
+        "moves": 180,
+        "frames": 180,
+        "ui_us": {
+          "p50": 908,
+          "p95": 3460,
+          "p99": 6898,
+          "p100": 10015
+        },
+        "raster_us": {
+          "p50": 16000,
+          "p95": 26296,
+          "p99": 81248,
+          "p100": 91534
+        },
+        "total_us": {
+          "p50": 20907,
+          "p95": 57490,
+          "p99": 107979,
+          "p100": 108011
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 67,
+        "missed_vsync": 23,
+        "presents": 179,
+        "present_hz": 52.844,
+        "present_gaps": 27,
+        "passed": false
+      },
+      {
+        "name": "tracks",
+        "duration_us": 1066666,
+        "moves": 0,
+        "frames": 51,
+        "ui_us": {
+          "p50": 380,
+          "p95": 1435,
+          "p99": 2472,
+          "p100": 2472
+        },
+        "raster_us": {
+          "p50": 2515,
+          "p95": 17594,
+          "p99": 22326,
+          "p100": 22326
+        },
+        "total_us": {
+          "p50": 6493,
+          "p95": 21820,
+          "p99": 25967,
+          "p100": 25967
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 3,
+        "missed_vsync": null,
+        "presents": 51,
+        "present_hz": null,
+        "present_gaps": null,
+        "passed": false
+      }
+    ],
+    "passed": false
+  },
+  {
+    "run": "ui-v11-05",
+    "load1": 82.88,
+    "refresh_ns": 16666666,
+    "phases": [
+      {
+        "name": "controls",
+        "duration_us": 1066666,
+        "moves": 0,
+        "frames": 50,
+        "ui_us": {
+          "p50": 277,
+          "p95": 541,
+          "p99": 764,
+          "p100": 764
+        },
+        "raster_us": {
+          "p50": 1371,
+          "p95": 2438,
+          "p99": 3687,
+          "p100": 3687
+        },
+        "total_us": {
+          "p50": 3182,
+          "p95": 5709,
+          "p99": 6278,
+          "p100": 6278
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 0,
+        "missed_vsync": null,
+        "presents": 50,
+        "present_hz": null,
+        "present_gaps": null,
+        "passed": true
+      },
+      {
+        "name": "drag",
+        "duration_us": 2999999,
+        "moves": 180,
+        "frames": 180,
+        "ui_us": {
+          "p50": 573,
+          "p95": 1527,
+          "p99": 2549,
+          "p100": 2826
+        },
+        "raster_us": {
+          "p50": 1278,
+          "p95": 3217,
+          "p99": 4740,
+          "p100": 5431
+        },
+        "total_us": {
+          "p50": 3982,
+          "p95": 7606,
+          "p99": 13137,
+          "p100": 16152
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 0,
+        "missed_vsync": 0,
+        "presents": 180,
+        "present_hz": 59.942,
+        "present_gaps": 1,
+        "passed": false
+      },
+      {
+        "name": "fine",
+        "duration_us": 3000000,
+        "moves": 180,
+        "frames": 180,
+        "ui_us": {
+          "p50": 520,
+          "p95": 1148,
+          "p99": 1776,
+          "p100": 2646
+        },
+        "raster_us": {
+          "p50": 1311,
+          "p95": 2588,
+          "p99": 5292,
+          "p100": 8296
+        },
+        "total_us": {
+          "p50": 3480,
+          "p95": 6126,
+          "p99": 10981,
+          "p100": 11567
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 0,
+        "missed_vsync": 0,
+        "presents": 180,
+        "present_hz": 60.004,
+        "present_gaps": 0,
+        "passed": true
+      },
+      {
+        "name": "tracks",
+        "duration_us": 1066667,
+        "moves": 0,
+        "frames": 45,
+        "ui_us": {
+          "p50": 345,
+          "p95": 1903,
+          "p99": 2537,
+          "p100": 2537
+        },
+        "raster_us": {
+          "p50": 1956,
+          "p95": 6178,
+          "p99": 9695,
+          "p100": 9695
+        },
+        "total_us": {
+          "p50": 3612,
+          "p95": 9414,
+          "p99": 11836,
+          "p100": 11836
+        },
+        "ui_over_budget": 0,
+        "raster_over_budget": 0,
+        "missed_vsync": null,
+        "presents": 45,
+        "present_hz": null,
+        "present_gaps": null,
+        "passed": true
+      }
+    ],
+    "passed": false
+  }
+]

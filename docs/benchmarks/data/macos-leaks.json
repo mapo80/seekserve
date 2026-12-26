@@ -1,0 +1,108 @@
+[
+  {
+    "attempt": 1,
+    "suite": "capi",
+    "passed": 20,
+    "failed": [],
+    "unreachable_bytes": 0
+  },
+  {
+    "attempt": 1,
+    "suite": "ranges",
+    "passed": 30,
+    "failed": [],
+    "unreachable_bytes": 0,
+    "p95_us": [
+      9987,
+      36069,
+      6589,
+      84220,
+      7365,
+      25874,
+      17289,
+      9362,
+      4776,
+      27434
+    ]
+  },
+  {
+    "attempt": 1,
+    "suite": "outage",
+    "passed": 2,
+    "failed": [
+      "PassengerLeads.CachedSeeksDuringOutageAndPendingRangeRecovers"
+    ],
+    "unreachable_bytes": 0,
+    "recovery_ms": [
+      140,
+      7827,
+      139
+    ]
+  },
+  {
+    "attempt": 2,
+    "suite": "capi",
+    "passed": 20,
+    "failed": [],
+    "unreachable_bytes": 0
+  },
+  {
+    "attempt": 2,
+    "suite": "ranges",
+    "passed": 29,
+    "failed": [
+      "PassengerLeads.ScatteredRangesOnDisk"
+    ],
+    "unreachable_bytes": 0,
+    "p95_us": [
+      21606,
+      50056,
+      19084,
+      6412,
+      41093,
+      17813,
+      37183,
+      353782,
+      27965,
+      55645
+    ]
+  },
+  {
+    "attempt": 3,
+    "suite": "capi",
+    "passed": 20,
+    "failed": [],
+    "unreachable_bytes": 0
+  },
+  {
+    "attempt": 3,
+    "suite": "ranges",
+    "passed": 30,
+    "failed": [],
+    "unreachable_bytes": 0,
+    "p95_us": [
+      41296,
+      69637,
+      18623,
+      9511,
+      22268,
+      22501,
+      20781,
+      42751,
+      50353,
+      24544
+    ]
+  },
+  {
+    "attempt": 3,
+    "suite": "outage",
+    "passed": 3,
+    "failed": [],
+    "unreachable_bytes": 0,
+    "recovery_ms": [
+      319,
+      141,
+      135
+    ]
+  }
+]

@@ -1,0 +1,74 @@
+[
+  {
+    "film": "fast.mp4",
+    "before": {
+      "disk_reads": 199,
+      "ns": 4832423790928,
+      "piece_reads": 0,
+      "range_requests": 2,
+      "read_timeouts": 0
+    },
+    "after": {
+      "disk_reads": 199,
+      "ns": 4844583990434,
+      "piece_reads": 0,
+      "range_requests": 2,
+      "read_timeouts": 0
+    },
+    "delta": {
+      "range_requests": 0,
+      "disk_reads": 0,
+      "piece_reads": 0,
+      "read_timeouts": 0
+    },
+    "events": "ns=4826093925592 elapsedNs=4826093927425 run=reads04863e25c688 event=READY mode=ss diagnostics=false\nns=4828598778051 elapsedNs=4828598778635 run=reads04863e25c688 event=OPEN_START target=0\nns=4828618432218 elapsedNs=4828618432635 run=reads04863e25c688 event=OPEN_DONE\nns=4834601441512 elapsedNs=4834601442262 run=reads04863e25c688 event=SEEK_START index=0 target=17625\nns=4834601993096 elapsedNs=4834601993221 run=reads04863e25c688 event=SEEK_DONE index=0 target=17625\nns=4836571843263 elapsedNs=4836571843513 run=reads04863e25c688 event=SEEK_START index=1 target=35125\nns=4836572949013 elapsedNs=4836572949222 run=reads04863e25c688 event=SEEK_DONE index=1 target=35125\nns=4838525363264 elapsedNs=4838525363639 run=reads04863e25c688 event=SEEK_START index=2 target=8625\nns=4838525621473 elapsedNs=4838525621556 run=reads04863e25c688 event=SEEK_DONE index=2 target=8625\nns=4840478208932 elapsedNs=4840478209390 run=reads04863e25c688 event=SEEK_START index=3 target=31375\nns=4840479199182 elapsedNs=4840479199307 run=reads04863e25c688 event=SEEK_DONE index=3 target=31375\nns=4842434109141 elapsedNs=4842434110391 run=reads04863e25c688 event=SEEK_START index=4 target=12000\nns=4842434606391 elapsedNs=4842434606391 run=reads04863e25c688 event=SEEK_DONE index=4 target=12000\nns=4844386666642 elapsedNs=4844386667100 run=reads04863e25c688 event=DONE"
+  },
+  {
+    "film": "film.mkv",
+    "before": {
+      "disk_reads": 199,
+      "ns": 4851670133812,
+      "piece_reads": 0,
+      "range_requests": 2,
+      "read_timeouts": 0
+    },
+    "after": {
+      "disk_reads": 199,
+      "ns": 4863987548276,
+      "piece_reads": 0,
+      "range_requests": 2,
+      "read_timeouts": 0
+    },
+    "delta": {
+      "range_requests": 0,
+      "disk_reads": 0,
+      "piece_reads": 0,
+      "read_timeouts": 0
+    },
+    "events": "ns=4845473702518 elapsedNs=4845473705893 run=reads9a72336f4c8b event=READY mode=ss diagnostics=false\nns=4847981737269 elapsedNs=4847981738310 run=reads9a72336f4c8b event=OPEN_START target=0\nns=4848016677019 elapsedNs=4848016677602 run=reads9a72336f4c8b event=OPEN_DONE\nns=4853983965897 elapsedNs=4853983966355 run=reads9a72336f4c8b event=SEEK_START index=0 target=17625\nns=4853985457647 elapsedNs=4853985457897 run=reads9a72336f4c8b event=SEEK_DONE index=0 target=17625\nns=4855937758564 elapsedNs=4855937758981 run=reads9a72336f4c8b event=SEEK_START index=1 target=35125\nns=4855938489564 elapsedNs=4855938489606 run=reads9a72336f4c8b event=SEEK_DONE index=1 target=35125\nns=4857894734357 elapsedNs=4857894734732 run=reads9a72336f4c8b event=SEEK_START index=2 target=8625\nns=4857895430565 elapsedNs=4857895430857 run=reads9a72336f4c8b event=SEEK_DONE index=2 target=8625\nns=4859851649774 elapsedNs=4859851650274 run=reads9a72336f4c8b event=SEEK_START index=3 target=31375\nns=4859851915316 elapsedNs=4859851915399 run=reads9a72336f4c8b event=SEEK_DONE index=3 target=31375\nns=4861802494775 elapsedNs=4861802495067 run=reads9a72336f4c8b event=SEEK_START index=4 target=12000\nns=4861803758775 elapsedNs=4861803758859 run=reads9a72336f4c8b event=SEEK_DONE index=4 target=12000\nns=4863756224235 elapsedNs=4863756224860 run=reads9a72336f4c8b event=DONE"
+  },
+  {
+    "film": "tail.mp4",
+    "before": {
+      "disk_reads": 231,
+      "ns": 4871327438155,
+      "piece_reads": 0,
+      "range_requests": 4,
+      "read_timeouts": 0
+    },
+    "after": {
+      "disk_reads": 231,
+      "ns": 4883659440452,
+      "piece_reads": 0,
+      "range_requests": 4,
+      "read_timeouts": 0
+    },
+    "delta": {
+      "range_requests": 0,
+      "disk_reads": 0,
+      "piece_reads": 0,
+      "read_timeouts": 0
+    },
+    "events": "ns=4864975901777 elapsedNs=4864975903444 run=readse0aae6d9adfa event=READY mode=ss diagnostics=false\nns=4867478784861 elapsedNs=4867478785403 run=readse0aae6d9adfa event=OPEN_START target=0\nns=4867517787820 elapsedNs=4867517788361 run=readse0aae6d9adfa event=OPEN_DONE\nns=4873481747406 elapsedNs=4873481747906 run=readse0aae6d9adfa event=SEEK_START index=0 target=17625\nns=4873482303823 elapsedNs=4873482303906 run=readse0aae6d9adfa event=SEEK_DONE index=0 target=17625\nns=4875433891240 elapsedNs=4875433892199 run=readse0aae6d9adfa event=SEEK_START index=1 target=35125\nns=4875434210907 elapsedNs=4875434210990 run=readse0aae6d9adfa event=SEEK_DONE index=1 target=35125\nns=4877385782866 elapsedNs=4877385783449 run=readse0aae6d9adfa event=SEEK_START index=2 target=8625\nns=4877386022324 elapsedNs=4877386022366 run=readse0aae6d9adfa event=SEEK_DONE index=2 target=8625\nns=4879337730200 elapsedNs=4879337730534 run=readse0aae6d9adfa event=SEEK_START index=3 target=31375\nns=4879338046075 elapsedNs=4879338046117 run=readse0aae6d9adfa event=SEEK_DONE index=3 target=31375\nns=4881290604618 elapsedNs=4881290605368 run=readse0aae6d9adfa event=SEEK_START index=4 target=12000\nns=4881291245743 elapsedNs=4881291245826 run=readse0aae6d9adfa event=SEEK_DONE index=4 target=12000\nns=4883245183494 elapsedNs=4883245183786 run=readse0aae6d9adfa event=DONE"
+  }
+]

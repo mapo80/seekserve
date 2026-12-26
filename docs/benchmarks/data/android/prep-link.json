@@ -1,0 +1,339 @@
+{
+  "versions": {
+    "control": {
+      "sdk": "07be519bbab069405ddd9f3cce8e931e68d761644046e17d7be192a5af73f204",
+      "apk": "28b31c3a7a5c283d9c6e1e86f5bad44c6a0afe716424d8c7a7acdd164df4abba",
+      "native": {
+        "libapp.so": "ff5e3ea3fcc900209d41b6ae63c63e6a56f09260b3406628ec78aae3eee0a8bd",
+        "libflutter.so": "f96eed2914eced887c4cece145330a0e6fabe877ca0f397e96135b7c7d116d64",
+        "libmediakitandroidhelper.so": "104ffc2c4d7fae9be9186876204cdb94705fa9aa03dd49ed6f965e40041b491a",
+        "libmpv.so": "7f34e69e97cc610940f9bd95c0bb168925633e4ed307a44140dafe3f9f3c9c1f"
+      }
+    },
+    "candidate": {
+      "sdk": "a4b962dc9c3eb49b0ae20edc5d0fd458929e640e4be1b3d47c4f9898a0062996",
+      "apk": "28b31c3a7a5c283d9c6e1e86f5bad44c6a0afe716424d8c7a7acdd164df4abba",
+      "native": {
+        "libapp.so": "ff5e3ea3fcc900209d41b6ae63c63e6a56f09260b3406628ec78aae3eee0a8bd",
+        "libflutter.so": "f96eed2914eced887c4cece145330a0e6fabe877ca0f397e96135b7c7d116d64",
+        "libmediakitandroidhelper.so": "104ffc2c4d7fae9be9186876204cdb94705fa9aa03dd49ed6f965e40041b491a",
+        "libmpv.so": "7f34e69e97cc610940f9bd95c0bb168925633e4ed307a44140dafe3f9f3c9c1f"
+      }
+    }
+  },
+  "scenario": {
+    "rounds": 2,
+    "films": [
+      "fast.mp4",
+      "film.mkv",
+      "tail.mp4"
+    ],
+    "cold": false,
+    "prepared": true,
+    "cap": 1048576,
+    "seeks": "",
+    "start": 0,
+    "lead": 2500,
+    "delay": 4100,
+    "interval": 1800
+  },
+  "emulator": "emulator-5582",
+  "android": "35",
+  "cpu": "arm64-v8a",
+  "captures": [
+    {
+      "case": "00-control-fast.mp4",
+      "arm": "control",
+      "number": 0,
+      "film": "fast.mp4",
+      "valid": true,
+      "load1": 76.49,
+      "timing": {
+        "add_ns": 2459299247963,
+        "select_ms": 0.428,
+        "open_ms": 2.997,
+        "visible_ms": 332.564,
+        "preparation_ms": 2971.715,
+        "idle_ms": 3502.678,
+        "tap_to_visible_ms": 334.086
+      },
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 2465776638008,
+          "visible_ns": 2466106204917,
+          "ms": 329.567,
+          "frame": 1,
+          "exact": false,
+          "present_ns": 2466106809550,
+          "present_ms": 330.172
+        }
+      ]
+    },
+    {
+      "case": "00-candidate-fast.mp4",
+      "arm": "candidate",
+      "number": 0,
+      "film": "fast.mp4",
+      "valid": true,
+      "load1": 62.6,
+      "timing": {
+        "add_ns": 2471625265969,
+        "select_ms": 0.6,
+        "open_ms": 7.833,
+        "visible_ms": 479.647,
+        "preparation_ms": 2660.135,
+        "idle_ms": 3485.671,
+        "tap_to_visible_ms": 480.801
+      },
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 2477778904680,
+          "visible_ns": 2478250718833,
+          "ms": 471.814,
+          "frame": 1,
+          "exact": false,
+          "present_ns": 2478251114097,
+          "present_ms": 472.209
+        }
+      ]
+    },
+    {
+      "case": "00-candidate-film.mkv",
+      "arm": "candidate",
+      "number": 0,
+      "film": "film.mkv",
+      "valid": true,
+      "load1": 57.15,
+      "timing": {
+        "add_ns": 2484260679517,
+        "select_ms": 0.163,
+        "open_ms": 1.3,
+        "visible_ms": 198.19,
+        "preparation_ms": 2737.65,
+        "idle_ms": 3235.247,
+        "tap_to_visible_ms": 199.219
+      },
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 2490234877145,
+          "visible_ns": 2490431766917,
+          "ms": 196.89,
+          "frame": 0,
+          "exact": true,
+          "present_ns": 2490432213437,
+          "present_ms": 197.336
+        }
+      ]
+    },
+    {
+      "case": "00-control-film.mkv",
+      "arm": "control",
+      "number": 0,
+      "film": "film.mkv",
+      "valid": true,
+      "load1": 46.4,
+      "timing": {
+        "add_ns": 2495371297314,
+        "select_ms": 0.358,
+        "open_ms": 1.381,
+        "visible_ms": 139.818,
+        "preparation_ms": 2873.976,
+        "idle_ms": 3028.927,
+        "tap_to_visible_ms": 140.909
+      },
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 2501275580941,
+          "visible_ns": 2501414017916,
+          "ms": 138.437,
+          "frame": 1,
+          "exact": false,
+          "present_ns": 2501415192399,
+          "present_ms": 139.611
+        }
+      ]
+    },
+    {
+      "case": "00-control-tail.mp4",
+      "arm": "control",
+      "number": 0,
+      "film": "tail.mp4",
+      "valid": true,
+      "load1": 40.09,
+      "timing": {
+        "add_ns": 2509167333737,
+        "select_ms": 0.267,
+        "open_ms": 0.698,
+        "visible_ms": 142.821,
+        "preparation_ms": 3124.433,
+        "idle_ms": 3028.639,
+        "tap_to_visible_ms": 143.786
+      },
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 2515321103698,
+          "visible_ns": 2515463225958,
+          "ms": 142.122,
+          "frame": 1,
+          "exact": false,
+          "present_ns": 2515464141781,
+          "present_ms": 143.038
+        }
+      ]
+    },
+    {
+      "case": "00-candidate-tail.mp4",
+      "arm": "candidate",
+      "number": 0,
+      "film": "tail.mp4",
+      "valid": true,
+      "load1": 32.72,
+      "timing": {
+        "add_ns": 2524783598286,
+        "select_ms": 0.166,
+        "open_ms": 0.598,
+        "visible_ms": 158.094,
+        "preparation_ms": 2658.623,
+        "idle_ms": 3047.331,
+        "tap_to_visible_ms": 159.223
+      },
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 2530490150372,
+          "visible_ns": 2530647645916,
+          "ms": 157.496,
+          "frame": 1,
+          "exact": false,
+          "present_ns": 2530647952455,
+          "present_ms": 157.802
+        }
+      ]
+    },
+    {
+      "case": "01-candidate-fast.mp4",
+      "arm": "candidate",
+      "number": 1,
+      "film": "fast.mp4",
+      "valid": true,
+      "load1": 26.71,
+      "timing": {
+        "add_ns": 2536080289166,
+        "select_ms": 0.336,
+        "open_ms": 7.956,
+        "visible_ms": 1626.759,
+        "preparation_ms": 2692.635,
+        "idle_ms": 3022.873,
+        "tap_to_visible_ms": 1637.547
+      },
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 2541803752794,
+          "visible_ns": 2543422555750,
+          "ms": 1618.803,
+          "frame": 2,
+          "exact": false,
+          "present_ns": 2543422796087,
+          "present_ms": 1619.043
+        }
+      ]
+    },
+    {
+      "case": "01-control-fast.mp4",
+      "arm": "control",
+      "number": 1,
+      "film": "fast.mp4",
+      "valid": false,
+      "load1": 38.02,
+      "timing": null,
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 2554613234342,
+          "visible_ns": 2557024927959,
+          "ms": 2411.694,
+          "frame": 1,
+          "exact": false,
+          "present_ns": 2557025577510,
+          "present_ms": 2412.343
+        }
+      ]
+    },
+    {
+      "case": "01-control-film.mkv",
+      "arm": "control",
+      "number": 1,
+      "film": "film.mkv",
+      "valid": false,
+      "load1": 42.39,
+      "timing": null,
+      "frames": null
+    },
+    {
+      "case": "01-candidate-film.mkv",
+      "arm": "candidate",
+      "number": 1,
+      "film": "film.mkv",
+      "valid": false,
+      "load1": 75.1,
+      "timing": null,
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 2600890765614,
+          "visible_ns": 2602183671875,
+          "ms": 1292.906,
+          "frame": 1,
+          "exact": false,
+          "present_ns": 2602185286531,
+          "present_ms": 1294.521
+        }
+      ]
+    },
+    {
+      "case": "01-candidate-tail.mp4",
+      "arm": "candidate",
+      "number": 1,
+      "film": "tail.mp4",
+      "valid": true,
+      "load1": 237.93,
+      "timing": {
+        "add_ns": 2607809538534,
+        "select_ms": 0.578,
+        "open_ms": 5.966,
+        "visible_ms": 658.086,
+        "preparation_ms": 3218.125,
+        "idle_ms": 4555.487,
+        "tap_to_visible_ms": 660.37
+      },
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 2615589116913,
+          "visible_ns": 2616241236667,
+          "ms": 652.12,
+          "frame": 0,
+          "exact": true,
+          "present_ns": 2616253162122,
+          "present_ms": 664.045
+        }
+      ]
+    },
+    {
+      "case": "01-control-tail.mp4",
+      "arm": "control",
+      "number": 1,
+      "film": "tail.mp4",
+      "valid": false,
+      "load1": 215.44,
+      "timing": null,
+      "frames": null
+    }
+  ]
+}

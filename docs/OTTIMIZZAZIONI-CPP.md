@@ -381,3 +381,9 @@ All 53 cases passed with temporary data on the system volume. In an earlier run 
 | Physical footprint, bytes | 44,802,624 | 22,864,448 |
 
 Open descriptors stayed at three throughout these streaming cycles. Thread counts ranged from three to five. RSS rose alongside reusable memory. Live heap usage stayed between 1,003,392 and 1,414,912 bytes. These observations cover the macOS processes and paths exercised here. The decoder, Android renderer, app lifecycle and invalid inputs require separate measurements.
+
+### Recheck with delayed-write protection
+
+The [eight exit scans](benchmarks/data/macos-leaks.json) on the build through patch 0015 used the external SSD for both build products and temporary files. Every process reported zero leaked bytes. The first run failed the five-second outage limit once at 7,827 ms. The second stopped after one scattered-read p95 of 353,782 µs exceeded 100,000 µs. The third passed all 53 checks with the same executable and limits. Its three outage measurements were 319, 141 and 135 ms. The timing failures remain in the data. A clean exit scan measures unreachable allocations in those processes and cannot exclude retained caches or leaks on other platforms.
+
+The [final 0016 recheck](benchmarks/data/macos-leaks-0016.json) includes the queued priority fix on shutdown. Both initial attempts stopped at the scattered-file gate on the busy external SSD. Three of the twenty p95 values exceeded the 100 ms limit, reaching 1,119.570 ms. In the complete third attempt the maximum p95 was 22.579 ms across ten repetitions. All 20 C API, 30 range and three outage cases passed. Recovery measured 132, 139 and 142 ms. All seven processes, including the two failed timing runs, reported zero leaked bytes.
