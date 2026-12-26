@@ -1,0 +1,35 @@
+SeekServe: keep contiguous block requests within one priority.
+
+A contiguous read can span the shared last piece of a reader's file
+and enqueue the next episode before the remaining high-priority pieces.
+Stop expanding at either priority boundary and let normal picking decide
+which blocks fill the rest of the available queue.
+
+--- a/src/piece_picker.cpp
++++ b/src/piece_picker.cpp
+@@ -2927,7 +2927,15 @@
+ 			if (lower_limit < piece_index_t(0)) lower_limit = piece_index_t(0);
+ 		}
+ 
+-		while (start > lower_limit && can_pick(prev(start), have))
++		// Expanding across a priority boundary can queue an entire run of
++		// background pieces before the reader's last high-priority piece.
++		auto const priority = m_piece_map[piece].piece_priority;
++		auto const can_expand = [&](piece_index_t const index)
++		{
++			return can_pick(index, have) && m_piece_map[index].piece_priority == priority;
++		};
++
++		while (start > lower_limit && can_expand(prev(start)))
+ 			--start;
+ 
+ 		TORRENT_ASSERT(start >= piece_index_t(0));
+@@ -2942,7 +2950,7 @@
+ 			upper_limit = piece_index_t(static_cast<int>(start) + whole_pieces);
+ 		}
+ 		if (upper_limit > have.end_index()) upper_limit = have.end_index();
+-		while (end < upper_limit && can_pick(end, have))
++		while (end < upper_limit && can_expand(end))
+ 			++end;
+ 		return {start, end};
+ 	}
