@@ -57,8 +57,22 @@ _need_tools() {
     return 1
 }
 
+# r28c uses the same host tag for Apple Silicon and Intel Macs.
+case "$(uname -s)-$(uname -m)" in
+    Darwin-*) _ndk_host=darwin-x86_64 ;;
+    Linux-x86_64) _ndk_host=linux-x86_64 ;;
+    *) echo "ERROR: unsupported NDK host: $(uname -s) $(uname -m). See docker/android.Dockerfile." >&2
+       if [ "${BASH_SOURCE[0]}" = "$0" ]; then exit 1; else return 1; fi ;;
+esac
+_ndk_tools="toolchains/llvm/prebuilt/$_ndk_host/bin"
+
 _is_our_ndk() {
-    [ -n "$1" ] && grep -qs "^Pkg.Revision *= *$NDK_REVISION\$" "$1/source.properties"
+    local tool
+    [ -n "$1" ] && [ -f "$1/build/cmake/android.toolchain.cmake" ] &&
+        grep -qs "^Pkg.Revision *= *$NDK_REVISION\$" "$1/source.properties" || return 1
+    for tool in clang llvm-strip llvm-nm llvm-readelf llvm-objcopy llvm-strings; do
+        [ -x "$1/$_ndk_tools/$tool" ] || return 1
+    done
 }
 
 _find_ndk() {
@@ -74,11 +88,9 @@ _find_ndk() {
 
 _download_ndk() {
     local host sha1 zip="$_toolchain/ndk.zip" found
-    case "$(uname -s)-$(uname -m)" in
-        Linux-x86_64) host=linux; sha1=$NDK_SHA1_LINUX ;;
-        Darwin-*)     host=darwin; sha1=$NDK_SHA1_DARWIN ;;
-        *) echo "ERROR: Google has no NDK for $(uname -s) on $(uname -m): use an x86_64 machine or container (docker/android.Dockerfile)" >&2
-           return 1 ;;
+    case "$_ndk_host" in
+        linux-x86_64)  host=linux; sha1=$NDK_SHA1_LINUX ;;
+        darwin-x86_64) host=darwin; sha1=$NDK_SHA1_DARWIN ;;
     esac
     echo "Downloading the NDK $NDK_RELEASE ($host)..." >&2
     mkdir -p "$_toolchain"
@@ -121,18 +133,24 @@ _prepare_vcpkg() {
 
 _need_tools
 if [ -n "${ANDROID_NDK_HOME:-}" ] && ! _is_our_ndk "$ANDROID_NDK_HOME"; then
-    echo "ANDROID_NDK_HOME is not the NDK $NDK_REVISION: not used" >&2
+    echo "ANDROID_NDK_HOME lacks NDK $NDK_REVISION for $_ndk_host: not used" >&2
 fi
 _ndk="$(_find_ndk)"
 if [ -z "$_ndk" ]; then
     _download_ndk
     _ndk="$(_find_ndk)"
+    if [ -z "$_ndk" ]; then
+        echo "ERROR: downloaded NDK lacks tools for $_ndk_host" >&2
+        if [ "${BASH_SOURCE[0]}" = "$0" ]; then exit 1; else return 1; fi
+    fi
 fi
 _prepare_vcpkg
 
 export ANDROID_NDK_HOME="$_ndk" VCPKG_ROOT
 export VCPKG_DISABLE_METRICS=1
-NDK_BIN="$(echo "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)"
+# Used by build-android.sh after sourcing this file.
+# shellcheck disable=SC2034
+NDK_BIN="$ANDROID_NDK_HOME/$_ndk_tools"
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     echo "NDK:   $ANDROID_NDK_HOME"

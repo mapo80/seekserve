@@ -4,6 +4,10 @@
 
 The StreamingScheduler controls piece download priority using libtorrent's `set_piece_deadline()` API. It optimizes for low-latency streaming and fast seek response.
 
+With startup focus enabled, a new reader primes the initial deadlines at file selection. The first HTTP request still determines the requested position. MP4, MOV and M4V files longer than two pieces reserve one deadline for the final piece when the budget allows. At 125 ms it falls between the first two hot deadlines. Completion, leaving the first piece or a passenger taking the lead retires that reservation.
+
+During regular refills the picker receives up to 32 imminent deadlines as suggestions. It still checks peer availability, allowed-fast pieces and partial downloads. See the [streaming measurements](../README.md#streaming-performance).
+
 ## Piece Priority Zones
 
 When a Range request arrives, pieces are categorized into zones:

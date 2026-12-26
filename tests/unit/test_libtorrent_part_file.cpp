@@ -1,5 +1,4 @@
-// seekserve's patch to libtorrent's part file (app BUG-202,
-// patches/libtorrent/0001-part-file-export-a-slot-without-this-file.patch).
+// SeekServe's libtorrent part file patches (0001, app BUG-202, and 0008).
 
 #include <gtest/gtest.h>
 
@@ -83,6 +82,33 @@ TEST_F(LibtorrentPartFile, AnExportStillCopiesWhatThePartFileHasOfTheFile) {
 
     EXPECT_FALSE(ec) << ec.message();
     EXPECT_EQ(std::vector<char>(file.begin() + kPiece / 2, file.end()), whole);
+}
+
+// Prefetch got the tail first. When playback selects the file, the head
+// occupies the last slot on disk and only its first block has arrived. The
+// picker will request the rest, so the export must preserve that block.
+TEST_F(LibtorrentPartFile, AnExportKeepsThePrefixOfTheLastSlotAndTheFollowingPiece) {
+    constexpr int piece_size = 2 * 1024 * 1024;
+    lt::aux::part_file part(dir_.string(), "pack.parts", 2, piece_size);
+    lt::error_code ec;
+    const std::string tail(12345, 't');
+    const std::string head(kPiece, 'h');
+    ASSERT_EQ(part.write(tail, lt::piece_index_t{1}, 0, ec), tail.size()) << ec.message();
+    ASSERT_EQ(part.write(head, lt::piece_index_t{0}, 0, ec), head.size()) << ec.message();
+
+    std::vector<std::pair<std::int64_t, std::string>> copied;
+    part.export_file(
+        [&](std::int64_t file_offset, lt::span<char> buf) {
+            copied.emplace_back(file_offset, std::string(buf.begin(), buf.end()));
+        },
+        0, piece_size + tail.size(), ec);
+
+    ASSERT_FALSE(ec) << ec.message();
+    ASSERT_EQ(copied.size(), 2u);
+    EXPECT_EQ(copied[0].first, 0);
+    EXPECT_EQ(copied[0].second, head);
+    EXPECT_EQ(copied[1].first, piece_size);
+    EXPECT_EQ(copied[1].second, tail);
 }
 
 } // namespace

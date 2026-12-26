@@ -3,6 +3,7 @@
 #include <chrono>
 
 #include <cstring>
+#include <filesystem>
 #include <string>
 
 #include <libtorrent/download_priority.hpp>
@@ -58,7 +59,7 @@ protected:
         sp.set_bool(lt::settings_pack::enable_upnp, false);
         s_session = std::make_unique<lt::session>(sp);
 
-        atp.save_path = "/tmp/seekserve_test";
+        atp.save_path = (std::filesystem::temp_directory_path() / "seekserve_test").string();
         s_handle = s_session->add_torrent(atp);
     }
 
@@ -637,9 +638,14 @@ protected:
         sp.set_bool(lt::settings_pack::enable_lsd, false);
         sp.set_bool(lt::settings_pack::enable_natpmp, false);
         sp.set_bool(lt::settings_pack::enable_upnp, false);
+        // The archive fixture includes trackers and web seeds. Keep its
+        // network traffic on the closed loopback proxy used by the C API tests.
+        sp.set_int(lt::settings_pack::proxy_type, lt::settings_pack::socks5);
+        sp.set_str(lt::settings_pack::proxy_hostname, "127.0.0.1");
+        sp.set_int(lt::settings_pack::proxy_port, 1);
         s_session = std::make_unique<lt::session>(sp);
 
-        atp.save_path = "/tmp/seekserve_test_sintel";
+        atp.save_path = (std::filesystem::temp_directory_path() / "seekserve_test_sintel").string();
         s_handle = s_session->add_torrent(atp);
     }
 

@@ -1,0 +1,64 @@
+SeekServe: a shutdown snapshot must include pieces just written.
+
+file_completed can precede the last disk callback. The picker only stores
+flushed pieces in resume data. Take a flush request's snapshot after the
+disk fence, and record progress when a verified piece reaches the disk.
+Ordinary resume requests still run immediately.
+
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -1624,6 +1624,8 @@
+ 		if (picker().is_finished(block_finished)) return;
+ 
+ 		picker().mark_as_finished(block_finished, nullptr);
++		if (picker().is_piece_flushed(block_finished.piece_index))
++			set_need_save_resume(torrent_handle::if_download_progress);
+ 		maybe_done_flushing();
+ 
+ 		if (alerts().should_post<block_finished_alert>())
+@@ -10544,6 +10546,19 @@
+ 			| torrent_handle::if_metadata_changed
+ 			);
+ 
++		// A save triggered by file_completed can have consumed the
++		// modified flag before the disk confirmed the last block.
++		bool const pending = has_picker() && m_picker->get_download_queue_size() > 0;
++		if ((flags & torrent_handle::flush_disk_cache) && m_storage
++			&& (pending || !conditions || (m_need_save_resume_data & conditions)))
++		{
++			m_ses.disk_thread().async_release_files(m_storage
++				, std::bind(&torrent::save_resume_data, shared_from_this()
++					, flags & ~torrent_handle::flush_disk_cache));
++			m_ses.deferred_submit_jobs();
++			return;
++		}
++
+ 		if (conditions && !(m_need_save_resume_data & conditions))
+ 		{
+ 			// if conditions were specified, but none of those conditions are
+@@ -10555,14 +10570,6 @@
+ 		}
+ 
+ 		m_need_save_resume_data = resume_data_flags_t{};
+-		state_updated();
+-
+-		if ((flags & torrent_handle::flush_disk_cache) && m_storage)
+-		{
+-			m_ses.disk_thread().async_release_files(m_storage);
+-			m_ses.deferred_submit_jobs();
+-		}
+-
+ 		state_updated();
+ 
+ 		add_torrent_params atp;
+--- a/src/peer_connection.cpp
++++ b/src/peer_connection.cpp
+@@ -3388,6 +3388,8 @@
+ //		std::fprintf(stderr, "peer_connection mark_as_finished peer: %p piece: %d block: %d\n"
+ //			, peer_info_struct(), block_finished.piece_index, block_finished.block_index);
+ 		picker.mark_as_finished(block_finished, peer_info_struct());
++		if (picker.is_piece_flushed(block_finished.piece_index))
++			t->set_need_save_resume(torrent_handle::if_download_progress);
+ 
+ 		t->maybe_done_flushing();
+ 

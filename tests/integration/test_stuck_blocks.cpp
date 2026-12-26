@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <memory>
 #include <string>
 #include <thread>
@@ -147,8 +148,12 @@ protected:
         session_ = std::make_unique<lt::session>(lt::session_params{sp});
         auto atp = film_in("engine");
         handle_ = session_->add_torrent(std::move(atp));
-        handle_.connect_peer({lt::make_address("127.0.0.2"), static_cast<std::uint16_t>(good_)});
+        // Make the premise observable. If all peers race the first
+        // request, a fast one can now finish the whole piece in SetUp.
+        handle_.set_piece_deadline(kPiece, 0);
         handle_.connect_peer({lt::make_address("127.0.0.3"), static_cast<std::uint16_t>(stopping_)});
+        ASSERT_TRUE(until(seconds(10), [&] { return most_peers_a_block() == 1; }));
+        handle_.connect_peer({lt::make_address("127.0.0.2"), static_cast<std::uint16_t>(good_)});
         handle_.connect_peer({lt::make_address("127.0.0.4"), static_cast<std::uint16_t>(fair)});
         ASSERT_TRUE(until(seconds(10), [&] {
             std::vector<lt::peer_info> peers;
@@ -159,7 +164,6 @@ protected:
         }));
         proxy_.limit_download_from(good_, kGood);
         proxy_.limit_download_from(fair, kFair);
-        handle_.set_piece_deadline(kPiece, 0);
         // Two peers bring their share, the third keeps the rest.
         ASSERT_FALSE(there_within(seconds(5)));
         ASSERT_GT(blocks_there(), 0);
@@ -254,11 +258,28 @@ TEST_F(StuckBlocks, TheEngineAsksAnotherPeerForThem) {
 
     proxy_.limit_download_from(good_, kGood);
     proxy_.limit_download_from(stopping_, kAllButStopped);
+    // Either peer can take the first blocks. A slow peer alone does not
+    // guarantee a stall if the other keeps finishing blocks. Hold the
+    // downlink until this seek, with both seeds present, triggers a new kick.
+    const auto status_now = [&] { return json::parse(engine.get_status_json(added.value())); };
+    const int before = status_now().at("wait_kicks");
+    proxy_.suspend_download(true);
     const auto start = Clock::now();
-    EXPECT_EQ(read(30), 206);
+    auto response = std::async(std::launch::async, read, 30);
+    json stalled;
+    const bool kicked = until(seconds(4), [&] {
+        if (!proxy_.download_blocked()) return false;
+        stalled = status_now();
+        return stalled.value("playhead_piece", -1) == 30 && stalled.value("num_seeds", 0) == 2 &&
+               stalled.value("readers_waiting_download", 0) > 0 &&
+               stalled.value("wait_kicks", 0) > before;
+    });
+    proxy_.suspend_download(false);
+    EXPECT_TRUE(kicked) << stalled.dump();
+    EXPECT_EQ(response.get(), 206);
     const auto took = std::chrono::duration_cast<milliseconds>(Clock::now() - start);
-    const auto status = json::parse(engine.get_status_json(added.value()));
-    EXPECT_GE(status.value("wait_kicks", 0), 1) << status.dump();
+    const auto status = status_now();
+    EXPECT_GT(status.value("wait_kicks", 0), before) << status.dump();
     // It was 25 seconds, as long as the slow peer took.
     EXPECT_LT(took, seconds(12)) << status.dump();
 }

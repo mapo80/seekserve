@@ -54,10 +54,16 @@ endif()
 # --- the linker ---
 if(ANDROID)
     add_link_options(-Wl,--gc-sections -Wl,--icf=safe -Wl,-O2)
-    # -Oz takes repeated instructions out into functions of their own. Each
-    # has an entry in the exception tables, about 32 bytes the compiler does
-    # not count: with less to gain than that it is a loss.
-    add_link_options(-Wl,-mllvm,-outliner-benefit-threshold=48)
+    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+        # With the pinned NDK, merge equivalent IR functions during LTO,
+        # then extract repeated instructions. Each outlined function adds
+        # unwind metadata. Four reruns matched six, with less linker work.
+        # See docs/OTTIMIZZAZIONI-CPP.md for sizes, including compressed.
+        add_link_options(
+            -Wl,-mllvm,-enable-merge-functions
+            -Wl,-mllvm,-machine-outliner-reruns=4
+            -Wl,-mllvm,-outliner-benefit-threshold=48)
+    endif()
     if(ANDROID_NATIVE_API_LEVEL GREATER_EQUAL 28 OR ANDROID_PLATFORM_LEVEL GREATER_EQUAL 28)
         # Relocations as a bitmap, which Android reads since API 28: 10 KB
         # instead of 900.

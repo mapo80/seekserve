@@ -26,7 +26,7 @@ if(SEEKSERVE_BUILD_TESTS)
     list(APPEND VCPKG_MANIFEST_FEATURES tests)
 endif()
 
-project(SeekServe VERSION 0.5.7 LANGUAGES CXX)
+project(SeekServe VERSION 0.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -92,4 +92,10 @@ endif()
 if(SEEKSERVE_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+# Optional on-device chart driver. No test code or seeder in libseekserve.so.
+if(ANDROID AND SEEKSERVE_BUILD_CAPI AND NOT SEEKSERVE_CAPI_STATIC)
+    add_executable(seekserve-chart EXCLUDE_FROM_ALL tests/android_visible/serve.cpp)
+    target_link_libraries(seekserve-chart PRIVATE seekserve-capi seekserve-core nlohmann_json::nlohmann_json)
 endif()

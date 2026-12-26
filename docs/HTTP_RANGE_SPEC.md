@@ -71,7 +71,8 @@ Content-Length and Content-Range are relative to the **selected file**, not the 
 
 - Body is streamed in 64KB chunks directly from disk
 - Headers are sent immediately via Beast; body via raw Asio writes
-- ByteSource blocks if requested pieces are not yet downloaded
+- The server handles one request per socket and sends `Connection: close` for GET, HEAD and errors.
+- While waiting for missing pieces, the server checks for a disconnected client after 25, 50, 100, 200 and 400 ms, then every 500 ms. A piece notification wakes it immediately. `stall_timeout` defaults to zero, allowing a connected reader to wait.
 - Each connection's socket is non-blocking underneath, and every wait for the client is a
   `poll()` in 500 ms slices that can end (Asio's blocking calls ignore `SO_RCVTIMEO` and
   `SO_SNDTIMEO`: before, these limits never applied; app BUG-88):

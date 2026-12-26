@@ -1,0 +1,19 @@
+SeekServe: do not restart tracker timers after a torrent has been removed.
+
+A queued resume can run after removal because it still holds a reference.
+Starting announces again lets a reannounce arm a new self-retaining timer.
+This can delay session destruction until the next announce is due.
+
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -11188,6 +11188,10 @@
+ 	void torrent::start_announcing()
+ 	{
+ 		TORRENT_ASSERT(is_single_thread());
++		// A queued resume can outlive removal. abort() has already cancelled
++		// the tracker timer. Rearming it would retain this torrent and keep
++		// the session's network thread alive until the next announce.
++		if (m_abort) return;
+ 		TORRENT_ASSERT(state() != torrent_status::checking_files);
+ 		if (is_paused())
+ 		{

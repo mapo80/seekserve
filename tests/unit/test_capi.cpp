@@ -6,27 +6,33 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <vector>
 
 #include <nlohmann/json.hpp>
-#include <sqlite3.h>
 
 #include <arpa/inet.h>
+#include <cerrno>
 #include <netinet/in.h>
 #include <poll.h>
+#include <spawn.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
-
+#include "capi_resume_reader.hpp"
 #include "seekserve_c.h"
+
+extern "C" char** environ;
 
 namespace fs = std::filesystem;
 
 class CApiTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        tmp_dir_ = "/tmp/seekserve_capi_test_" + std::to_string(
-            std::chrono::steady_clock::now().time_since_epoch().count());
+        tmp_dir_ = (fs::temp_directory_path() / ("seekserve_capi_test_" +
+            std::to_string(::getpid()) + "_" +
+            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))).string();
         fs::create_directories(tmp_dir_);
     }
 
@@ -54,27 +60,43 @@ protected:
         return copy;
     }
 
-    // The resume data the cache database holds for a torrent; empty if none.
-    std::vector<char> stored_resume_data(const std::string& id) {
-        std::vector<char> out;
-        sqlite3* db = nullptr;
-        if (sqlite3_open_v2(db_path().c_str(), &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
-            sqlite3_close(db);
-            return out;
+    // The test executable must never open the engine's live database.
+    // The child checks the engine's locks when no torrent ID is given.
+    ResumeCheck inspect_resume(std::string id = {}) {
+        auto executable = std::string(SEEKSERVE_RESUME_READER);
+        auto database = db_path();
+        char* args[] = {executable.data(), database.data(), id.empty() ? nullptr : id.data(), nullptr};
+        pid_t child;
+        const int error = ::posix_spawn(&child, executable.c_str(), nullptr, nullptr, args, environ);
+        if (error != 0) {
+            ADD_FAILURE() << "posix_spawn: " << std::strerror(error);
+            return ResumeCheck::error;
         }
-        sqlite3_stmt* stmt = nullptr;
-        if (sqlite3_prepare_v2(db, "SELECT resume_data FROM torrents WHERE torrent_id = ?;", -1,
-                               &stmt, nullptr) == SQLITE_OK) {
-            sqlite3_bind_text(stmt, 1, id.c_str(), -1, SQLITE_TRANSIENT);
-            if (sqlite3_step(stmt) == SQLITE_ROW) {
-                auto* bytes = static_cast<const char*>(sqlite3_column_blob(stmt, 0));
-                int size = sqlite3_column_bytes(stmt, 0);
-                if (bytes && size > 0) out.assign(bytes, bytes + size);
-            }
+        int result = 0;
+        pid_t waited;
+        do {
+            waited = ::waitpid(child, &result, 0);
+        } while (waited < 0 && errno == EINTR);
+        if (waited < 0) {
+            ADD_FAILURE() << "waitpid: " << std::strerror(errno);
+            return ResumeCheck::error;
         }
-        sqlite3_finalize(stmt);
-        sqlite3_close(db);
-        return out;
+        if (!WIFEXITED(result) || WEXITSTATUS(result) > static_cast<int>(ResumeCheck::other_files)) {
+            ADD_FAILURE() << "resume reader failed, wait status " << result;
+            return ResumeCheck::error;
+        }
+        return static_cast<ResumeCheck>(WEXITSTATUS(result));
+    }
+
+    // Only the saved file priorities establish that selection was persisted.
+    // Other fields, including active time, can change during startup.
+    ResumeCheck wait_for_change(const std::string& id, ResumeCheck previous) {
+        for (int i = 0; i < 50; ++i) {
+            const auto state = inspect_resume(id);
+            if (state != previous) return state;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        return previous;
     }
 
     static std::string list_torrents(SeekServeEngine* engine) {
@@ -660,6 +682,21 @@ TEST_F(CApiTest, PauseAndResumeTorrent) {
     ss_engine_destroy(engine);
 }
 
+TEST_F(CApiTest, InspectingResumeDataPreservesTheEnginesDatabaseLocks) {
+    auto config = make_config();
+    auto* engine = ss_engine_create(config.c_str());
+    ASSERT_NE(engine, nullptr);
+    EXPECT_EQ(inspect_resume(), ResumeCheck::locks_held) << "before inspecting the cache";
+    EXPECT_EQ(inspect_resume("not-present"), ResumeCheck::missing);
+    EXPECT_EQ(inspect_resume(), ResumeCheck::locks_held) << "after inspecting the cache";
+    ss_engine_destroy(engine);
+}
+
+TEST_F(CApiTest, MissingResumeDatabaseIsAnError) {
+    EXPECT_EQ(inspect_resume("not-present"), ResumeCheck::error);
+    EXPECT_FALSE(fs::exists(db_path()));
+}
+
 // --- Resume data keys (app WORK-29, wave P2b) ---
 
 // "resume_data": the engine keeps what a torrent needs to come back and
@@ -673,11 +710,11 @@ TEST_F(CApiTest, ResumeDataKeyBringsATorrentBackWithoutItsFile) {
         SeekServeEngine* engine = ss_engine_create(config.c_str());
         ASSERT_NE(engine, nullptr);
         ASSERT_EQ(ss_add_torrent(engine, copy.c_str(), id_buf, sizeof(id_buf)), SS_OK);
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        EXPECT_EQ(wait_for_change(id_buf, ResumeCheck::missing), ResumeCheck::all_files);
         ss_engine_destroy(engine);
     }
     std::string id(id_buf);
-    EXPECT_FALSE(stored_resume_data(id).empty());
+    EXPECT_EQ(inspect_resume(id), ResumeCheck::all_files);
     fs::remove(copy);
 
     SeekServeEngine* engine = ss_engine_create(config.c_str());
@@ -702,10 +739,10 @@ TEST_F(CApiTest, ABadSeedersChoiceCostsNoOtherKey) {
     SeekServeEngine* engine = ss_engine_create(config.c_str());
     ASSERT_NE(engine, nullptr);
     ASSERT_EQ(ss_add_torrent(engine, copy.c_str(), id_buf, sizeof(id_buf)), SS_OK);
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_EQ(wait_for_change(id_buf, ResumeCheck::missing), ResumeCheck::all_files);
     ss_engine_destroy(engine);
 
-    EXPECT_FALSE(stored_resume_data(std::string(id_buf)).empty());
+    EXPECT_EQ(inspect_resume(id_buf), ResumeCheck::all_files);
 }
 
 // Without the key the engine is the one from before: nothing is kept, and a
@@ -722,7 +759,7 @@ TEST_F(CApiTest, WithoutTheResumeDataKeyNothingIsKept) {
         ss_engine_destroy(engine);
     }
     std::string id(id_buf);
-    EXPECT_TRUE(stored_resume_data(id).empty());
+    EXPECT_EQ(inspect_resume(id), ResumeCheck::missing);
     fs::remove(copy);
 
     SeekServeEngine* engine = ss_engine_create(config.c_str());
@@ -738,51 +775,43 @@ TEST_F(CApiTest, WithoutTheResumeDataKeyNothingIsKept) {
 // file priorities) and no event saves that.
 TEST_F(CApiTest, ResumeSaveIntervalKeySavesAChangedTorrentAgain) {
     auto config = make_config(R"("resume_data":true,"resume_save_interval":1)");
-    SeekServeEngine* engine = ss_engine_create(config.c_str());
+    std::unique_ptr<SeekServeEngine, decltype(&ss_engine_destroy)> engine(
+        ss_engine_create(config.c_str()), ss_engine_destroy);
     ASSERT_NE(engine, nullptr);
     uint16_t port = 0;
-    ASSERT_EQ(ss_start_server(engine, 0, &port), SS_OK);  // the timer runs with the servers
+    ASSERT_EQ(ss_start_server(engine.get(), 0, &port), SS_OK);  // the timer runs with the servers
     char id_buf[128] = {};
     auto path = torrent_path();
-    ASSERT_EQ(ss_add_torrent(engine, path.c_str(), id_buf, sizeof(id_buf)), SS_OK);
+    ASSERT_EQ(ss_add_torrent(engine.get(), path.c_str(), id_buf, sizeof(id_buf)), SS_OK);
     std::string id(id_buf);
-    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
-    auto before = stored_resume_data(id);
-    ASSERT_FALSE(before.empty());
+    ASSERT_EQ(wait_for_change(id, ResumeCheck::missing), ResumeCheck::all_files);
 
-    ASSERT_EQ(ss_select_file(engine, id.c_str(), 0), SS_OK);
+    ASSERT_EQ(ss_select_file(engine.get(), id.c_str(), 0), SS_OK);
 
-    bool changed = false;
-    for (int i = 0; i < 50 && !changed; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        changed = stored_resume_data(id) != before;
-    }
-    EXPECT_TRUE(changed) << "the timer never saved the new file priorities";
-
-    ss_engine_destroy(engine);
+    EXPECT_EQ(wait_for_change(id, ResumeCheck::all_files), ResumeCheck::first_file_only)
+        << "the timer never saved the new file priorities";
 }
 
 // Without an interval only events save: choosing a file is not one.
 TEST_F(CApiTest, WithoutAnIntervalAChangedTorrentWaitsForAnEvent) {
     auto config = make_config(R"("resume_data":true)");
-    SeekServeEngine* engine = ss_engine_create(config.c_str());
+    std::unique_ptr<SeekServeEngine, decltype(&ss_engine_destroy)> engine(
+        ss_engine_create(config.c_str()), ss_engine_destroy);
     ASSERT_NE(engine, nullptr);
     uint16_t port = 0;
-    ASSERT_EQ(ss_start_server(engine, 0, &port), SS_OK);
+    ASSERT_EQ(ss_start_server(engine.get(), 0, &port), SS_OK);
     char id_buf[128] = {};
     auto path = torrent_path();
-    ASSERT_EQ(ss_add_torrent(engine, path.c_str(), id_buf, sizeof(id_buf)), SS_OK);
+    ASSERT_EQ(ss_add_torrent(engine.get(), path.c_str(), id_buf, sizeof(id_buf)), SS_OK);
     std::string id(id_buf);
-    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-    auto before = stored_resume_data(id);
-    ASSERT_FALSE(before.empty());
+    ASSERT_EQ(wait_for_change(id, ResumeCheck::missing), ResumeCheck::all_files);
 
-    ASSERT_EQ(ss_select_file(engine, id.c_str(), 0), SS_OK);
+    ASSERT_EQ(ss_select_file(engine.get(), id.c_str(), 0), SS_OK);
     std::this_thread::sleep_for(std::chrono::milliseconds(2500));
 
-    EXPECT_EQ(stored_resume_data(id), before);
-
-    ss_engine_destroy(engine);
+    EXPECT_EQ(inspect_resume(id), ResumeCheck::all_files);
+    engine.reset();
+    EXPECT_EQ(inspect_resume(id), ResumeCheck::first_file_only);
 }
 
 // --- The two files a torrent may want at once (app WORK-29, phase P4) ---

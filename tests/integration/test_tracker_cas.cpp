@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <filesystem>
 #include <memory>
 
 #include <libtorrent/aux_/session_impl.hpp>
@@ -46,7 +47,7 @@ bool tracker_context_trusts(TorrentSessionManager& manager, X509* cert) {
 // tracker or peer connection fails at once.
 SessionConfig config_with_cas(const std::string& ca_file) {
     SessionConfig config;
-    config.save_path = "/tmp/seekserve_test_cas";
+    config.save_path = (std::filesystem::temp_directory_path() / "seekserve_test_cas").string();
     config.listen_port_start = 16891;
     config.proxy.enabled = true;
     config.proxy.port = 0;

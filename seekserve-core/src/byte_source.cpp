@@ -86,6 +86,11 @@ Result<std::vector<std::uint8_t>> ByteSource::read_waiting(std::int64_t offset, 
             return make_error_code(errc::cancelled);
         }
 
+        // Match FileSource: clip to the selected file before computing the
+        // inclusive range. An empty read needs neither a piece nor a file.
+        if (offset < 0 || len < 0) return make_error_code(errc::invalid_argument);
+        if (offset >= file_size_ || len == 0) return std::vector<std::uint8_t>{};
+        len = std::min(len, file_size_ - offset);
         ByteRange range{offset, offset + len - 1};
         auto span = mapper_.map(range);
 
@@ -113,7 +118,6 @@ Result<std::vector<std::uint8_t>> ByteSource::read_by_piece(std::int64_t offset,
                                                             std::int64_t len,
                                                             std::chrono::milliseconds wait) {
     std::vector<std::uint8_t> out;
-    out.reserve(static_cast<std::size_t>(std::max<std::int64_t>(len, 0)));
     const std::int64_t end = offset + len;
     for (std::int64_t pos = offset; pos < end;) {
         PieceIndex piece = 0;
@@ -129,13 +133,25 @@ Result<std::vector<std::uint8_t>> ByteSource::read_by_piece(std::int64_t offset,
             n = std::min<std::int64_t>(end - pos, mapper_.piece_length() - in_piece);
             const auto i = static_cast<std::size_t>(piece - first_piece_);
             on_disk = i < on_disk_at_start_.size() && on_disk_at_start_[i];
+            // Only neighbours present before selection are safe to read
+            // together. A newly completed piece may still await its write.
+            if (on_disk) {
+                for (auto next = i + 1; n < end - pos && next < on_disk_at_start_.size()
+                                       && on_disk_at_start_[next]; ++next) {
+                    n += std::min<std::int64_t>(end - pos - n, mapper_.piece_length());
+                }
+            }
         }
+        if (pos == offset && n < len) out.reserve(static_cast<std::size_t>(len));
         if (on_disk) {
             if (!wait_for_file(wait)) {
                 return make_error_code(cancelled_.load(std::memory_order_acquire)
                                            ? errc::cancelled
                                            : errc::timeout_waiting_for_piece);
             }
+            // The common case is a complete HTTP chunk. Return its buffer
+            // directly, without allocating and copying it a second time.
+            if (n == len) return read_from_disk(pos, n);
             auto bytes = read_from_disk(pos, n);
             if (!bytes.ok()) return bytes.error();
             out.insert(out.end(), bytes.value().begin(), bytes.value().end());
@@ -193,6 +209,8 @@ Result<PieceBuffer> ByteSource::piece_bytes(PieceIndex piece, std::chrono::milli
 }
 
 Result<std::vector<std::uint8_t>> ByteSource::read_from_disk(std::int64_t offset, std::int64_t len) {
+    // Allocate before acquiring the descriptor, including on allocation failure.
+    std::vector<std::uint8_t> buf(static_cast<std::size_t>(len));
     const int fd = ::open(file_path_.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         logger::error("ByteSource: failed to open file '{}'", file_path_);
@@ -200,7 +218,6 @@ Result<std::vector<std::uint8_t>> ByteSource::read_from_disk(std::int64_t offset
     }
 
     ++disk_reads_;
-    std::vector<std::uint8_t> buf(static_cast<std::size_t>(len));
     std::size_t done = 0;
     while (done < buf.size()) {
         const auto n = ::pread(fd, buf.data() + done, buf.size() - done,
@@ -218,6 +235,7 @@ Result<std::vector<std::uint8_t>> ByteSource::read_from_disk(std::int64_t offset
 bool ByteSource::is_available(std::int64_t offset, std::int64_t len) const {
     std::lock_guard lock(mu_);
     if (cancelled_.load(std::memory_order_acquire)) return false;
+    if (offset < 0 || offset >= file_size_ || len <= 0 || len > file_size_ - offset) return false;
     ByteRange range{offset, offset + len - 1};
     auto span = mapper_.map(range);
     return avail_.is_span_complete(span);
@@ -226,10 +244,18 @@ bool ByteSource::is_available(std::int64_t offset, std::int64_t len) const {
 std::int64_t ByteSource::ready_bytes(std::int64_t offset, std::int64_t len) const {
     std::lock_guard lock(mu_);
     if (cancelled_.load(std::memory_order_acquire)) return 0;
-    len = std::min(len, mapper_.file_size() - offset);
-    if (offset < 0 || len <= 0) return 0;
-    auto span = mapper_.map(ByteRange{offset, offset + len - 1});
-    return std::min(len, avail_.contiguous_bytes_from(span.first, span.first_offset));
+    if (offset < 0 || offset >= file_size_ || len <= 0) return 0;
+    len = std::min(len, file_size_ - offset);
+    // A listener can ask for a few bytes of a complete film. Stop at
+    // its last requested piece instead of scanning to the end of the torrent.
+    const auto span = mapper_.map(ByteRange{offset, offset + len - 1});
+    if (!avail_.is_complete(span.first)) return 0;
+    for (PieceIndex p = span.first + 1; p <= span.last; ++p) {
+        if (!avail_.is_complete(p)) {
+            return std::int64_t{p - span.first} * mapper_.piece_length() - span.first_offset;
+        }
+    }
+    return len;
 }
 
 PieceIndex ByteSource::piece_at(std::int64_t offset) const {

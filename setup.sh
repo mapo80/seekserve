@@ -5,6 +5,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VCPKG_DIR="${VCPKG_ROOT:-$HOME/vcpkg}"
 BUILD_TYPE="${1:-debug}"
 
+case "$BUILD_TYPE" in
+    debug|slim|release|asan|tsan) ;;
+    *) echo "Usage: $0 [debug|slim|release|asan|tsan]" >&2; exit 1 ;;
+esac
+WEBTORRENT="${SEEKSERVE_ENABLE_WEBTORRENT:-OFF}"
+if [ "$BUILD_TYPE" = slim ] && [ "$WEBTORRENT" = ON ]; then
+    echo "ERROR: WebTorrent requires a non-slim preset." >&2
+    exit 1
+fi
+
 echo "=== SeekServe Setup ==="
 echo "Project dir: $SCRIPT_DIR"
 echo "Build type:  $BUILD_TYPE"
@@ -54,27 +64,25 @@ else
 fi
 export VCPKG_ROOT="$VCPKG_DIR"
 
-# --- 3. Git submodules (libtorrent master + all deps) ---
+# --- 3. Match the Android build: try_signal is the only required dependency. ---
 echo ""
 echo "[3/6] Initializing git submodules..."
 cd "$SCRIPT_DIR"
-git submodule update --init
-# libtorrent's own submodules (libdatachannel, json, try_signal, asio-gnutls)
-# --force ensures working trees are restored even if .git files already exist
-cd extern/libtorrent
-git submodule update --init --recursive --force
-cd "$SCRIPT_DIR"
+git submodule update --init extern/libtorrent
+git -C extern/libtorrent submodule update --init deps/try_signal
 
 # --- 4. WebTorrent deps (libdatachannel) ---
 echo ""
 echo "[4/6] WebTorrent..."
 # Off unless asked: it goes around the SOCKS5 proxy, and takes OpenSSL in the
 # place of BoringSSL.
-WEBTORRENT="${SEEKSERVE_ENABLE_WEBTORRENT:-OFF}"
 echo "  WebTorrent: $WEBTORRENT"
+if [ "$WEBTORRENT" = "ON" ]; then
+    git -C extern/libtorrent submodule update --init --recursive deps/libdatachannel
+fi
 if [ "$WEBTORRENT" = "ON" ] && [ ! -f "extern/libtorrent/deps/libdatachannel/CMakeLists.txt" ]; then
     echo "  ERROR: libdatachannel NOT found. Nested submodule init may have failed. Try:"
-    echo "    cd extern/libtorrent && git submodule update --init --recursive"
+    echo "    git -C extern/libtorrent submodule update --init --recursive deps/libdatachannel"
     exit 1
 fi
 
@@ -83,50 +91,11 @@ echo ""
 echo "[5/6] CMake configure (preset: $BUILD_TYPE)..."
 rm -rf "$SCRIPT_DIR/build/$BUILD_TYPE"
 
-# Map build type to CMake build type and optional sanitizer flags
-CMAKE_BUILD_TYPE="Debug"
-EXTRA_C_FLAGS=""
-EXTRA_CXX_FLAGS=""
-EXTRA_LINKER_FLAGS=""
-
-case "$BUILD_TYPE" in
-    debug)
-        CMAKE_BUILD_TYPE="Debug"
-        ;;
-    release)
-        CMAKE_BUILD_TYPE="Release"
-        ;;
-    asan)
-        CMAKE_BUILD_TYPE="Debug"
-        EXTRA_C_FLAGS="-fsanitize=address -fno-omit-frame-pointer"
-        EXTRA_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer"
-        EXTRA_LINKER_FLAGS="-fsanitize=address"
-        echo "  AddressSanitizer enabled"
-        ;;
-    tsan)
-        CMAKE_BUILD_TYPE="Debug"
-        EXTRA_C_FLAGS="-fsanitize=thread"
-        EXTRA_CXX_FLAGS="-fsanitize=thread"
-        EXTRA_LINKER_FLAGS="-fsanitize=thread"
-        echo "  ThreadSanitizer enabled"
-        ;;
-    *)
-        echo "  Unknown build type '$BUILD_TYPE', using Debug"
-        ;;
-esac
-
-cmake -S "$SCRIPT_DIR" -B "$SCRIPT_DIR/build/$BUILD_TYPE" \
-    -G Ninja \
+# Keep the preset as the source of truth. setup also builds tests in Release.
+cmake --preset "$BUILD_TYPE" \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_DIR/scripts/buildsystems/vcpkg.cmake" \
-    -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
-    -DCMAKE_C_FLAGS="$EXTRA_C_FLAGS" \
-    -DCMAKE_CXX_FLAGS="$EXTRA_CXX_FLAGS" \
-    -DCMAKE_EXE_LINKER_FLAGS="$EXTRA_LINKER_FLAGS" \
-    -DCMAKE_SHARED_LINKER_FLAGS="$EXTRA_LINKER_FLAGS" \
     -DSEEKSERVE_ENABLE_WEBTORRENT="$WEBTORRENT" \
-    -DSEEKSERVE_BUILD_TESTS=ON \
-    -DSEEKSERVE_BUILD_DEMO=ON \
-    -DSEEKSERVE_BUILD_CAPI=ON
+    -DSEEKSERVE_BUILD_TESTS=ON
 
 # --- 6. Build ---
 echo ""

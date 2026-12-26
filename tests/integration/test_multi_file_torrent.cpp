@@ -12,7 +12,6 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -23,12 +22,13 @@
 #include <vector>
 
 #include <libtorrent/add_torrent_params.hpp>
-#include <libtorrent/alert_types.hpp>
 #include <libtorrent/create_torrent.hpp>
 #include <libtorrent/download_priority.hpp>
+#include <libtorrent/extensions.hpp>
 #include <libtorrent/file_storage.hpp>
 #include <libtorrent/hex.hpp>
 #include <libtorrent/load_torrent.hpp>
+#include <libtorrent/peer_request.hpp>
 #include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session.hpp>
 #include <libtorrent/session_params.hpp>
@@ -1359,9 +1359,42 @@ TEST_F(MultiFileTorrent, WhenThePlayerLeavesWhatItAskedForIsCancelled) {
     ASSERT_NE(proxy.port(), 0);
     proxy.limit_download(kTrickle);
     auto seeder = start_seeder();
-    lt::settings_pack log;
-    log.set_int(lt::settings_pack::alert_mask, lt::alert_category::peer_log);
-    seeder->apply_settings(log);
+    // Hold one real request at the seeder so it stays cancellable even at a
+    // block boundary. libtorrent cannot cancel a block already being received.
+    struct HoldBlock final : lt::peer_plugin {
+        int first = 0;
+        int last = 0;
+        lt::peer_request block{};
+        std::atomic<bool> armed{false};
+        std::atomic<bool> held{false};
+        std::atomic<bool> cancelled{false};
+
+        bool on_request(const lt::peer_request& r) override {
+            if (!armed || held || static_cast<int>(r.piece) < first ||
+                static_cast<int>(r.piece) > last) return false;
+            block = r;
+            held = true;
+            return true;
+        }
+
+        bool on_cancel(const lt::peer_request& r) override {
+            if (!held || !(block == r)) return false;
+            cancelled = true;
+            return true;
+        }
+    };
+    struct SeederExtension final : lt::torrent_plugin {
+        std::shared_ptr<HoldBlock> probe = std::make_shared<HoldBlock>();
+        std::shared_ptr<lt::peer_plugin> new_connection(const lt::peer_connection_handle&) override {
+            return probe;
+        }
+    };
+    auto extension = std::make_shared<SeederExtension>();
+    auto torrents = seeder->get_torrents();
+    ASSERT_EQ(torrents.size(), 1u);
+    torrents.front().add_extension([extension](const lt::torrent_handle&, lt::client_data_t) {
+        return extension;
+    });
     auto config = engine_config(proxy.port());
     config.session.close_redundant_connections = false;
     // Deadlines far ahead of what the trickle brings, as in the test above.
@@ -1389,43 +1422,20 @@ TEST_F(MultiFileTorrent, WhenThePlayerLeavesWhatItAskedForIsCancelled) {
     ASSERT_TRUE(wait_for([&] { return status_of(engine, id).value("active_deadlines", 0) >= 90; }))
         << engine.get_status_json(id);
 
-    // The cancels of the pieces of the reader's file the seeder got since
-    // the last call.
-    std::vector<lt::alert*> alerts;
-    auto cancels = [&] {
-        int count = 0;
-        seeder->pop_alerts(&alerts);
-        for (lt::alert* a : alerts) {
-            auto* entry = lt::alert_cast<lt::peer_log_alert>(a);
-            if (!entry || entry->direction != lt::peer_log_alert::incoming_message ||
-                entry->event_type != lt::peer_log_alert::cancel) {
-                continue;
-            }
-            int piece = -1;
-            if (std::sscanf(entry->log_message(), "piece: %d", &piece) == 1 &&
-                piece >= first && piece <= last) {
-                ++count;
-            }
-        }
-        return count;
-    };
-    // A first deadline cancels what was asked before it, while the player
-    // starts: a whole second without a cancel first, so none of those is
-    // counted as the leave's.
-    cancels();
-    ASSERT_TRUE(wait_for([&] {
-        std::this_thread::sleep_for(std::chrono::seconds(1));
-        return cancels() == 0;
-    })) << "the seeder kept getting cancels while the player read";
+    // Ignore requests made before the reader has its deadlines. Check the
+    // exact piece, offset and length on the wire when the reader leaves.
+    auto& probe = *extension->probe;
+    probe.first = first;
+    probe.last = last;
+    probe.armed = true;
+    ASSERT_TRUE(wait_for([&] { return probe.held.load(); })) << engine.get_status_json(id);
+    ASSERT_FALSE(probe.cancelled);
 
     ASSERT_TRUE(engine.set_wanted_files(id, -1, e03));
-
-    int cancelled = 0;
-    wait_for([&] {
-        cancelled += cancels();
-        return cancelled > 0;
-    }, std::chrono::seconds(3));
-    EXPECT_GT(cancelled, 0) << engine.get_status_json(id);
+    EXPECT_TRUE(wait_for([&] { return probe.cancelled.load(); }, std::chrono::seconds(3)))
+        << "missing cancel for piece " << static_cast<int>(probe.block.piece)
+        << " start " << probe.block.start << " length " << probe.block.length
+        << ' ' << engine.get_status_json(id);
 }
 
 // The player closes on the file the queue is downloading: the file goes on

@@ -32,6 +32,7 @@ add_executable(seekserve-unit-tests
     unit/test_resume_data.cpp
     unit/test_libtorrent_part_file.cpp
     unit/test_libtorrent_priorities.cpp
+    unit/test_libtorrent_removal.cpp
     unit/test_libtorrent_hashes.cpp
     unit/test_measured_settings.cpp
     unit/test_libtorrent_piece_picker.cpp
@@ -50,7 +51,7 @@ target_compile_definitions(seekserve-unit-tests PRIVATE
     SEEKSERVE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/fixtures"
 )
 
-gtest_discover_tests(seekserve-unit-tests)
+gtest_discover_tests(seekserve-unit-tests DISCOVERY_TIMEOUT 60)
 
 # --- Integration tests ---
 add_executable(seekserve-integration-tests
@@ -69,6 +70,7 @@ add_executable(seekserve-integration-tests
     integration/test_private_magnet.cpp
     integration/test_multi_file_torrent.cpp
     integration/test_passenger_leads.cpp
+    integration/test_loopback_socks5.cpp
     integration/test_stuck_blocks.cpp
     integration/test_reannounce.cpp
     integration/test_upload_tap.cpp
@@ -87,9 +89,14 @@ target_compile_definitions(seekserve-integration-tests PRIVATE
     SEEKSERVE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/fixtures"
 )
 
-gtest_discover_tests(seekserve-integration-tests)
+gtest_discover_tests(seekserve-integration-tests DISCOVERY_TIMEOUT 60)
 
 # --- C API tests ---
+# Keep SQLite out of the C API test process. The shared SDK already
+# contains a private copy and POSIX file locks are process-wide.
+add_executable(seekserve-capi-resume-reader unit/capi_resume_reader.cpp)
+target_link_libraries(seekserve-capi-resume-reader PRIVATE unofficial::sqlite3::sqlite3 torrent-rasterbar)
+
 add_executable(seekserve-capi-tests
     unit/test_capi.cpp
 )
@@ -98,13 +105,14 @@ target_link_libraries(seekserve-capi-tests
     PRIVATE
         seekserve-capi
         nlohmann_json::nlohmann_json
-        unofficial::sqlite3::sqlite3
         GTest::gtest
         GTest::gtest_main
 )
 
+add_dependencies(seekserve-capi-tests seekserve-capi-resume-reader)
 target_compile_definitions(seekserve-capi-tests PRIVATE
+    SEEKSERVE_RESUME_READER="$<TARGET_FILE:seekserve-capi-resume-reader>"
     SEEKSERVE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/fixtures"
 )
 
-gtest_discover_tests(seekserve-capi-tests)
+gtest_discover_tests(seekserve-capi-tests DISCOVERY_TIMEOUT 60)

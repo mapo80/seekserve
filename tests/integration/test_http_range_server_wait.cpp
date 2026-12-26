@@ -214,6 +214,66 @@ protected:
     std::function<void(std::int64_t)> after_report_;
 };
 
+// After reading an MP4's trailing index, a demuxer that was offered a
+// persistent connection can try to read the head on that same socket.
+TEST_F(HttpRangeServerWaitTest, AnnouncesTheCloseBeforeTheNextRange) {
+    complete_pieces(0, 0);
+    start_server();
+    net::io_context ctx;
+    auto check = [&](http::verb method, const std::string& range, http::status status) {
+        SCOPED_TRACE(range);
+        tcp::socket socket(ctx);
+        socket.connect(tcp::endpoint(net::ip::make_address("127.0.0.1"), port_));
+        ReadDeadline deadline(socket, 3s);
+        http::request<http::empty_body> request{method, kTarget, 11};
+        request.set(http::field::host, "127.0.0.1");
+        request.set(http::field::connection, "keep-alive");
+        if (!range.empty()) request.set(http::field::range, range);
+        http::write(socket, request);
+
+        beast::flat_buffer buffer;
+        http::response_parser<http::string_body> parser;
+        parser.skip(method == http::verb::head);
+        http::read(socket, buffer, parser);
+        ASSERT_EQ(parser.get().result(), status);
+        EXPECT_FALSE(parser.get().keep_alive());
+        char byte;
+        boost::system::error_code ec;
+        socket.read_some(net::buffer(&byte, 1), ec);
+        EXPECT_EQ(ec, net::error::eof);
+    };
+    check(http::verb::head, "", http::status::ok);
+    check(http::verb::get, "bytes=0-63", http::status::partial_content);
+    check(http::verb::get, "bytes=" + std::to_string(kFileSize) + "-",
+          http::status::range_not_satisfiable);
+}
+
+// Four cancelled reads still waiting for pieces must not block a seek into
+// a verified piece. A demuxer can ask for more than one range per seek.
+TEST_F(HttpRangeServerWaitTest, FreshRangesAfterFourCancelledReads) {
+    complete_pieces(0, 0);
+    start_server();
+    net::io_context ctx;
+    for (int p = 1; p < kNumPieces; ++p) {
+        auto stale = send_get(ctx, "bytes=" + std::to_string(kPieceLength * p) + "-");
+        read_headers(stale);
+        stale.close();
+        std::this_thread::sleep_for(25ms);
+    }
+    for (int i = 0; i < 2; ++i) {
+        auto socket = send_get(ctx, "bytes=0-63");
+        boost::system::error_code ec;
+        auto response = read_response(socket, ec);
+        ASSERT_FALSE(ec) << "request " << i + 1 << ": " << ec.message();
+        ASSERT_EQ(response.result_int(), 206);
+        ASSERT_EQ(response.body().size(), 64u);
+        for (int j = 0; j < 64; ++j) {
+            EXPECT_EQ(static_cast<std::uint8_t>(response.body()[j]), test_byte(j));
+        }
+        std::this_thread::sleep_for(10ms);
+    }
+}
+
 // Before BUG-83 the body ended after the source's timeout (30 s on the
 // phone) and the player took the short body for the end of the video.
 TEST_F(HttpRangeServerWaitTest, KeepsWaitingForPiecesWhileTheClientStays) {

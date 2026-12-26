@@ -14,8 +14,9 @@ namespace fs = std::filesystem;
 class OfflineCacheTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        db_path_ = "/tmp/seekserve_test_cache_" + std::to_string(
+        const auto name = "seekserve_test_cache_" + std::to_string(
             std::chrono::steady_clock::now().time_since_epoch().count()) + ".db";
+        db_path_ = (fs::temp_directory_path() / name).string();
     }
 
     void TearDown() override {

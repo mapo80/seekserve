@@ -14,8 +14,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <cstdint>
 #include <cstddef>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -69,7 +72,11 @@ public:
     }
 
     ~LoopbackSocks5() {
-        stopping_ = true;
+        {
+            std::lock_guard lock(mu_);
+            stopping_ = true;
+        }
+        changed_.notify_all();
         accept_thread_.join();
         {
             std::lock_guard lock(mu_);
@@ -85,19 +92,90 @@ public:
     // Slows down what each connection carries back to the one that opened
     // it (the pieces a seeder sends), so a test can act while a download is
     // under way; 0, the default, is no limit.
-    void limit_download(int bytes_per_second) { download_limit_ = bytes_per_second; }
+    void limit_download(int bytes_per_second) {
+        {
+            std::lock_guard lock(mu_);
+            download_limit_ = bytes_per_second;
+        }
+        changed_.notify_all();
+    }
+
+    // Add delay to the client-to-seeder path without serializing packets
+    // or stopping the seeder's response. Set before opening a connection.
+    void delay_requests(std::chrono::milliseconds delay) { delay_ms_ = static_cast<int>(delay.count()); }
+
+    // A repeatable outage on existing connections. Acknowledge it only
+    // after a packet actually reached the gate, before forwarding it.
+    void suspend_download(bool suspend) { grant_download(suspend ? 0 : -1); }
+    // A fixed allowance makes the bound independent of how fast the HTTP
+    // client wakes up to consume its response. A partial packet stays held.
+    void grant_download(int bytes) {
+        {
+            std::lock_guard lock(mu_);
+            remaining_ = bytes;
+            ++gate_;
+        }
+        changed_.notify_all();
+    }
+    bool download_blocked() const { return blocked_.load() > 0; }
 
     // The same for the connections to one seeder's port alone.
     void limit_download_from(int port, int bytes_per_second) {
-        std::lock_guard lock(mu_);
-        limits_[port] = bytes_per_second;
+        {
+            std::lock_guard lock(mu_);
+            limits_[port] = bytes_per_second;
+        }
+        changed_.notify_all();
     }
 
 private:
-    int limit_from(int port) {
-        std::lock_guard lock(mu_);
-        const auto limit = limits_.find(port);
-        return limit == limits_.end() ? download_limit_.load() : limit->second;
+    struct Pacing {
+        std::chrono::steady_clock::time_point deadline{};
+        int rate = 0;
+        std::uint64_t gate = 0;
+    };
+
+    // Charge before sending. With a sleep after each packet, scheduler
+    // jitter accumulates and the measured rate can be far below the cap.
+    bool wait_to_send(Pacing& pacing, int port, int bytes) {
+        using namespace std::chrono;
+        std::unique_lock lock(mu_);
+        auto allowed = [&] { return remaining_ < 0 || remaining_ >= bytes; };
+        auto rate = [&] {
+            auto it = limits_.find(port);
+            return it == limits_.end() ? download_limit_ : it->second;
+        };
+        while (!stopping_) {
+            if (!allowed()) {
+                ++blocked_;
+                changed_.wait(lock, [&] { return stopping_ || allowed(); });
+                --blocked_;
+                continue;
+            }
+
+            const auto now = steady_clock::now();
+            Pacing next{now, rate(), gate_};
+            if (next.rate > 0) {
+                auto delay = [&](int n) {
+                    return ceil<steady_clock::duration>(
+                        nanoseconds((1'000'000'000LL * n + next.rate - 1) / next.rate));
+                };
+                // Compensate for short scheduler delays, up to 8 KiB.
+                // Discard credit on idle gaps, stops and rate changes.
+                if (pacing.rate == next.rate && pacing.gate == next.gate &&
+                    now - pacing.deadline < milliseconds(50)) {
+                    next.deadline = std::max(pacing.deadline, now - delay(8192));
+                }
+                next.deadline += delay(bytes);
+                if (next.deadline > now && changed_.wait_until(lock, next.deadline, [&] {
+                    return stopping_ || gate_ != next.gate || rate() != next.rate || !allowed();
+                })) continue;
+            }
+            if (remaining_ >= 0) remaining_ -= bytes;
+            pacing = next;
+            return true;
+        }
+        return false;
     }
 
     void track(int fd) {
@@ -158,35 +236,54 @@ private:
         }
         reply(client, 0);
 
+        using namespace std::chrono;
+        struct Packet {
+            steady_clock::time_point due;
+            std::vector<unsigned char> data;
+        };
+        Pacing pacing;
+        std::deque<Packet> requests;
+        const auto delay = milliseconds(delay_ms_.load());
         pollfd p[2] = {{client, POLLIN, 0}, {upstream, POLLIN, 0}};
         while (!stopping_) {
-            if (::poll(p, 2, 100) <= 0) continue;
+            int wait_ms = 100;
+            while (!requests.empty()) {
+                const auto& packet = requests.front();
+                const auto left = ceil<milliseconds>(packet.due - steady_clock::now()).count();
+                if (left > 0) {
+                    if (left < wait_ms) wait_ms = static_cast<int>(left);
+                    break;
+                }
+                if (!send_all(upstream, packet.data.data(), packet.data.size())) return;
+                requests.pop_front();
+            }
+            // Bound queued data to 128 packets of at most 512 bytes.
+            p[0].fd = requests.size() < 128 ? client : -1;
+            if (::poll(p, 2, wait_ms) <= 0) continue;
             for (int i = 0; i < 2; ++i) {
                 if (!(p[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
                 auto n = ::recv(p[i].fd, buf, sizeof(buf), 0);
-                if (n <= 0 || !send_all(p[1 - i].fd, buf, static_cast<std::size_t>(n))) return;
-                const int limit = i == 1 ? limit_from(port) : 0;
-                if (limit > 0) pause(std::chrono::microseconds(1'000'000LL * n / limit));
+                if (i == 0 && n > 0 && delay.count() > 0) {
+                    requests.push_back({steady_clock::now() + delay, {buf, buf + n}});
+                    continue;
+                }
+                if (n <= 0 || (i == 1 && !wait_to_send(pacing, port, static_cast<int>(n)))) return;
+                if (!send_all(i == 1 ? client : upstream, buf, static_cast<std::size_t>(n))) return;
             }
-        }
-    }
-
-    // At one byte a second a buffer is worth minutes: not slept through in
-    // one go, or the end of the test waits for them.
-    void pause(std::chrono::steady_clock::duration how_long) {
-        const auto until = std::chrono::steady_clock::now() + how_long;
-        while (!stopping_ && std::chrono::steady_clock::now() < until) {
-            std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(
-                until - std::chrono::steady_clock::now(), std::chrono::milliseconds(50)));
         }
     }
 
     int listen_fd_ = -1;
     int port_ = 0;
     std::atomic<bool> stopping_{false};
-    std::atomic<int> download_limit_{0};
+    std::atomic<int> blocked_{0};
+    std::atomic<int> delay_ms_{0};
     std::thread accept_thread_;
     std::mutex mu_;
+    std::condition_variable changed_;
+    int remaining_ = -1;
+    int download_limit_ = 0;
+    std::uint64_t gate_ = 0;
     std::vector<int> fds_;
     std::map<int, int> limits_;
     std::vector<std::thread> threads_;

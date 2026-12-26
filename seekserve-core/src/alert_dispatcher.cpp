@@ -13,6 +13,7 @@ void AlertDispatcher::start(lt::session& ses) {
 
     ses.set_alert_notify([this]() {
         std::lock_guard lock(notify_mu_);
+        notified_ = true;
         notify_cv_.notify_one();
     });
 
@@ -38,7 +39,10 @@ void AlertDispatcher::run(lt::session& ses) {
     while (running_.load()) {
         {
             std::unique_lock lock(notify_mu_);
-            notify_cv_.wait_for(lock, std::chrono::milliseconds(500));
+            // The queue may have become nonempty while we ran a handler.
+            // libtorrent only notifies on the empty-to-nonempty transition.
+            notify_cv_.wait(lock, [this] { return notified_ || !running_.load(); });
+            notified_ = false;
         }
 
         if (!running_.load()) break;
@@ -60,6 +64,7 @@ void AlertDispatcher::run(lt::session& ses) {
         }
     }
 
+    ses.set_alert_notify({});
     logger::debug("AlertDispatcher: stopped");
 }
 

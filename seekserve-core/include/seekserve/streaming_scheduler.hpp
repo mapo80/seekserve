@@ -53,6 +53,8 @@ public:
     int stall_count() const;
 
 private:
+    // The engine primes deadlines before publishing a new reader.
+    friend class SeekServeEngine;
     void set_deadlines(lt::torrent_handle& h);
     int urgent_pieces() const;
     bool passenger_leads(lt::torrent_handle& h);
@@ -72,6 +74,9 @@ private:
     // The pieces set_deadlines went over since the last jump, but for those
     // it released: every missing one there has a deadline of the player's.
     PieceWindow deadlines_;
+    // One non-contiguous deadline during MP4 startup. It counts against
+    // the same budget as the contiguous window.
+    std::optional<PieceIndex> startup_index_;
     // Bytes a second of the download at the last tick; 0 before it.
     std::int64_t download_rate_{0};
 

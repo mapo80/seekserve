@@ -864,10 +864,17 @@ Result<void> SeekServeEngine::want_files(const TorrentId& id, FileIndex reader,
 
             state->scheduler = std::make_unique<StreamingScheduler>(
                 config_.scheduler, state->avail, *state->mapper);
-            // An MP4 may keep its index at the end: a reader asks for it
-            // before it plays (app BUG-231).
-            state->focus = std::make_unique<StartupFocus>(
-                config_.scheduler, keeps_index_at_end(file_info.value().path));
+            // A peer may start sending before the decoder opens HTTP. Prime
+            // the normal window now, without claiming a playhead, starting
+            // focus, or counting a stall. A passenger may still take the lead.
+            const bool with_index = keeps_index_at_end(file_info.value().path);
+            if (config_.scheduler.startup_focus_bytes > 0) {
+                if (with_index && state->mapper->end_piece() - state->mapper->first_piece() > 2) {
+                    state->scheduler->startup_index_ = state->mapper->end_piece() - 1;
+                }
+                state->scheduler->set_deadlines(handle);
+            }
+            state->focus = std::make_unique<StartupFocus>(config_.scheduler, with_index);
             state->wait_focus =
                 std::make_unique<WaitFocusWatch>(config_.scheduler.wait_focus_after);
 

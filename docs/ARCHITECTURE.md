@@ -59,7 +59,7 @@ SeekServeEngine (facade)
 
 | Component | Guard | Pattern |
 |---|---|---|
-| PieceAvailabilityIndex | `vector<atomic<bool>>` | Lock-free: pieces only go false→true |
+| PieceAvailabilityIndex | `vector<atomic<bool>>` | Each piece can become complete or incomplete. The owner coordinates index reset and lifetime. |
 | MetadataCatalog | `std::mutex` | Alert thread writes, user thread reads |
 | StreamingScheduler | `std::mutex` | Alert + HTTP threads both access |
 | ByteSource::read() | `condition_variable` | HTTP thread waits, alert thread signals |
@@ -96,7 +96,7 @@ SeekServeEngine (facade)
 ## Design Decisions
 
 - **Thread-per-connection**: VLC sends concurrent requests during seek. Async Beast would block on ByteSource::read() anyway.
-- **Lock-free availability**: Pieces only transition false→true (monotonic). Atomic compare-exchange is sufficient.
+- **Piece availability**: Each flag uses atomic compare-exchange so duplicate notifications count once. When libtorrent cannot supply a piece, `ByteSource` marks it incomplete again and the reader waits. See `ByteSourcePiecesTest.APieceTheLibraryDoesNotHaveGoesBackToWaiting`.
 - **Two ways to read a piece**: from disk once it is written; through `read_piece()` while libtorrent has it but has not written it yet (`piece_cache_bytes`).
 - **Separate io_context**: Engine owns its own io_context rather than sharing with libtorrent, for clean lifecycle.
 - **removed_ids_ set**: Guards alert handlers against late alerts for already-removed torrents, avoiding race with session manager.

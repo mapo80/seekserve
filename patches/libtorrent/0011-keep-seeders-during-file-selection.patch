@@ -1,0 +1,19 @@
+SeekServe: keep the same redundant-connection policy during the handshake.
+
+The upload_only extension message already checks close_redundant_connections.
+Apply that check to the initial handshake too. With all files temporarily
+filtered a prefetch could otherwise lose its only seeder before the next call.
+
+--- a/src/bt_peer_connection.cpp
++++ b/src/bt_peer_connection.cpp
+@@ -2560,7 +2560,10 @@
+ 		// If we don't have metadata, we also need to suppress saying we're
+ 		// upload-only. If we do, we may be disconnected before we receive the
+ 		// metadata.
++		// Match write_upload_only(). A seeder may disconnect as soon
++		// as it sees this flag, even during a temporary gap between files.
+ 		if (t->is_upload_only()
++			&& m_settings.get_bool(settings_pack::close_redundant_connections)
+ #ifndef TORRENT_DISABLE_SHARE_MODE
+ 			&& !t->share_mode()
+ #endif

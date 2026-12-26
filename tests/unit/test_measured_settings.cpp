@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <future>
 #include <memory>
 
 #include "seekserve/config.hpp"
@@ -39,6 +40,37 @@ protected:
 
     SessionConfig config_;
 };
+
+// A piece read may finish while another alert is still being handled.
+// Force that ordering with two paused torrents. add_torrent queues its alert synchronously.
+TEST_F(MeasuredSettings, AnAlertDuringDispatchDoesNotWaitForThePollTimeout) {
+    using namespace std::chrono;
+    std::promise<milliseconds> elapsed;
+    steady_clock::time_point posted;
+    int seen = 0;
+    TorrentSessionManager manager(config_);
+    auto& session = manager.session();
+    auto add_paused = [&](int id) {
+        lt::add_torrent_params atp;
+        atp.save_path = config_.save_path;
+        atp.info_hashes.v1[0] = id;
+        atp.flags &= ~lt::torrent_flags::auto_managed;
+        atp.flags |= lt::torrent_flags::paused;
+        session.add_torrent(std::move(atp));
+    };
+    manager.alert_dispatcher().on<lt::add_torrent_alert>([&](const auto&) {
+        if (++seen == 1) {
+            add_paused(2);
+            posted = steady_clock::now();
+        } else if (seen == 2) {
+            elapsed.set_value(duration_cast<milliseconds>(steady_clock::now() - posted));
+        }
+    });
+    auto result = elapsed.get_future();
+    add_paused(1);
+    ASSERT_EQ(result.wait_for(seconds(4)), std::future_status::ready);
+    EXPECT_LT(result.get().count(), 200);
+}
 
 TEST_F(MeasuredSettings, WhatWaitsForTheDiskAndWhatIsAskedOfAPeerStayWithinAPhone) {
     const auto settings = in_use();

@@ -1,0 +1,102 @@
+SeekServe: keep regular request queue refills in deadline order while streaming.
+The normal picker is still responsible for eligibility and fallback.
+Keep at most 32 entries on the stack, reserve only the requested blocks for
+small streaming refills and skip remembering a suggestion on a final pick.
+The internal picker consumes the span synchronously.
+
+--- a/include/libtorrent/aux_/torrent.hpp
++++ b/include/libtorrent/aux_/torrent.hpp
+@@ -1588,6 +1588,8 @@
+ 		aux::tracker_list m_trackers;
+ 
+ #ifndef TORRENT_DISABLE_STREAMING
++		friend bool request_a_block(torrent&, peer_connection&);
++
+ 		// this list is sorted by time_critical_piece::deadline
+ 		std::vector<time_critical_piece> m_time_critical_pieces;
+ #endif
+--- a/include/libtorrent/aux_/piece_picker.hpp
++++ b/include/libtorrent/aux_/piece_picker.hpp
+@@ -319,7 +319,7 @@
+ 		picker_flags_t pick_pieces(typed_bitfield<piece_index_t> const& pieces
+ 			, std::vector<piece_block>& interesting_blocks, int num_blocks
+ 			, int prefer_contiguous_blocks, aux::torrent_peer* peer
+-			, picker_options_t options, std::vector<piece_index_t> const& suggested_pieces
++			, picker_options_t options, span<piece_index_t const> suggested_pieces
+ 			, int num_peers
+ 			, counters& pc
+ 			) const;
+--- a/src/piece_picker.cpp
++++ b/src/piece_picker.cpp
+@@ -2013,7 +2013,7 @@
+ 	picker_flags_t piece_picker::pick_pieces(typed_bitfield<piece_index_t> const& pieces
+ 		, std::vector<piece_block>& interesting_blocks, int num_blocks
+ 		, int prefer_contiguous_blocks, aux::torrent_peer* peer
+-		, picker_options_t options, std::vector<piece_index_t> const& suggested_pieces
++		, picker_options_t options, span<piece_index_t const> suggested_pieces
+ 		, int num_peers
+ 		, counters& pc
+ 		) const
+@@ -2178,10 +2178,9 @@
+ 					, backup_blocks, num_blocks
+ 					, prefer_contiguous_blocks, peer, ignored_pieces
+ 					, options);
+-				// we want to ignore this piece from now on, since we've already
+-				// picked from it
++				if (num_blocks <= 0) return ret;
++				// Only a further pick needs to remember this piece.
+ 				ignored_pieces.push_back(i);
+-				if (num_blocks <= 0) return ret;
+ 			}
+ 		}
+ 
+--- a/src/request_blocks.cpp
++++ b/src/request_blocks.cpp
+@@ -19,6 +19,7 @@
+ #include "libtorrent/aux_/alert_manager.hpp"
+ #include "libtorrent/aux_/has_block.hpp"
+ 
++#include <array>
+ #include <cstdint>
+ #include <vector>
+ 
+@@ -88,9 +89,12 @@
+ 
+ 		piece_picker& p = t.picker();
+ 		std::vector<piece_block> interesting_pieces;
+-		interesting_pieces.reserve(100);
+-
+ 		int prefer_contiguous_blocks = c.prefer_contiguous_blocks();
++		// During playback a refill often needs just one block. Keep
++		// the original hint when picking contiguous runs.
++		int const hint = time_critical_mode && prefer_contiguous_blocks == 0
++			? std::min(100, num_requests) : 100;
++		interesting_pieces.reserve(static_cast<std::size_t>(hint));
+ 
+ 		if (prefer_contiguous_blocks == 0 && !time_critical_mode)
+ 		{
+@@ -129,7 +133,23 @@
+ 		std::vector<pending_block> const& dq = c.download_queue();
+ 		std::vector<pending_block> const& rq = c.request_queue();
+ 
+-		std::vector<piece_index_t> const& suggested = c.suggested_pieces();
++		// Between two time-critical ticks, regular refills can otherwise
++		// fill the peer's queue with random pieces of equal priority.
++		// Give the picker the closest deadlines first. It still checks
++		// the peer's bitfield, allowed-fast mask and block ownership.
++		span<piece_index_t const> ordered;
++#ifndef TORRENT_DISABLE_STREAMING
++		std::array<piece_index_t, 32> deadlines;
++		if (time_critical_mode)
++		{
++			auto const n = std::min(deadlines.size(), t.m_time_critical_pieces.size());
++			for (std::size_t i = 0; i < n; ++i)
++				deadlines[i] = t.m_time_critical_pieces[i].piece;
++			ordered = {deadlines.data(), static_cast<std::ptrdiff_t>(n)};
++		}
++#endif
++		auto const suggested = ordered.empty()
++			? span<piece_index_t const>(c.suggested_pieces()) : ordered;
+ 		auto const* bits = &c.get_bitfield();
+ 		typed_bitfield<piece_index_t> fast_mask;
+ 

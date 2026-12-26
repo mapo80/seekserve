@@ -626,17 +626,23 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
                   req.method_string(), sanitize_url(req.target()),
                   req.count(http::field::range) ? std::string(req[http::field::range]) : "(none)");
 
-    auto send_small_response = [&](auto&& res) {
+    // The connection thread serves one request, then closes the socket.
+    // Announce that even if the client asked for keep-alive. Otherwise
+    // FFmpeg can reuse a closed socket after reading a trailing MP4 index.
+    auto set_response_headers = [](auto& res) {
         res.set(http::field::server, "SeekServe/0.1");
-        res.set(http::field::connection, req.keep_alive() ? "keep-alive" : "close");
+        res.set(http::field::connection, "close");
+    };
+
+    auto send_small_response = [&](auto&& res) {
+        set_response_headers(res);
         res.prepare_payload();
         boost::system::error_code write_ec;
         http::write(stream, res, write_ec);
     };
 
     auto send_head = [&](auto&& res, std::int64_t cl) {
-        res.set(http::field::server, "SeekServe/0.1");
-        res.set(http::field::connection, req.keep_alive() ? "keep-alive" : "close");
+        set_response_headers(res);
         res.content_length(cl);
         boost::system::error_code write_ec;
         http::write(stream, res, write_ec);
@@ -673,8 +679,7 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
 
         // Send headers using Beast's empty_body serializer
         http::response<http::empty_body> header{status, req.version()};
-        header.set(http::field::server, "SeekServe/0.1");
-        header.set(http::field::connection, req.keep_alive() ? "keep-alive" : "close");
+        set_response_headers(header);
         header.set(http::field::content_type, ct);
         header.set(http::field::accept_ranges, "bytes");
         if (!cr.empty()) header.set(http::field::content_range, cr);
@@ -719,21 +724,28 @@ void HttpRangeServer::handle_connection(tcp::socket& socket) {
             Result<std::vector<std::uint8_t>> read_result =
                 make_error_code(errc::timeout_waiting_for_piece);
             std::optional<std::chrono::steady_clock::time_point> waiting_since;
-            int slices = 0;
+            // Demuxers abandon ranges in quick succession when seeking.
+            // Notice the first disconnects promptly, then back off for a
+            // real network stall. Piece notifications still wake us at once.
+            auto wait = std::chrono::milliseconds{25};
+            Clock::time_point next_report;
             for (;;) {
-                read_result = src->read(offset, chunk_len, kWaitSlice);
+                read_result = src->read(offset, chunk_len, wait);
                 if (read_result.ok() ||
                     read_result.error() != make_error_code(errc::timeout_waiting_for_piece)) {
                     break;
                 }
                 auto now = std::chrono::steady_clock::now();
                 if (!waiting_since) {
-                    waiting_since = now - kWaitSlice;
+                    waiting_since = now - wait;
+                    next_report = *waiting_since + kWaitSlice * kReportEverySlices;
                     logger::debug("HttpRangeServer: waiting for pieces at offset {}", offset);
                 }
                 // The scheduler may have been moved by another request since
                 // (a HEAD, a finished reader): the waiting owner re-anchors it.
-                if (leads && ++slices % kReportEverySlices == 0) {
+                wait = std::min(wait * 2, kWaitSlice);
+                if (leads && now >= next_report) {
+                    next_report = now + kWaitSlice * kReportEverySlices;
                     report_if_owner(key, reader, in_file(*src, ByteRange{offset, last_offset}),
                                     torrent_id, file_index);
                 }

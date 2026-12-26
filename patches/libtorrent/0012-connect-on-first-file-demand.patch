@@ -1,0 +1,18 @@
+SeekServe: use the remaining connect boost on first file demand.
+
+If all files were filtered when local checks completed, the first prefetch
+or selection otherwise waits for the next session tick.
+
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -9507,6 +9507,10 @@
+ 		send_upload_only();
+ 		update_want_tick();
+ 		update_state_list();
++
++		// Local checks may have finished while all files were filtered.
++		// Spend any unused connect boost when data is first wanted.
++		if (num_peers() == 0 && want_peers_download()) do_connect_boost();
+ 	}
+ 
+ 	void torrent::set_have_all(bool const b)

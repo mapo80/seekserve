@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
+#include <limits>
 #include <map>
 #include <memory>
 #include <cstdio>
@@ -352,6 +354,42 @@ TEST_F(ByteSourceTest, IsAvailableIncomplete) {
     EXPECT_FALSE(src->is_available(2000, 100));    // needs piece 2
 }
 
+TEST_F(ByteSourceTest, ReadyBytesStopsAtTheRequestHoleOrFileEnd) {
+    auto src = make_source();
+    avail_->mark_complete(0);
+    avail_->mark_complete(2);
+    EXPECT_EQ(src->ready_bytes(900, 10), 10);
+    EXPECT_EQ(src->ready_bytes(900, 1600), 100);
+    EXPECT_EQ(src->ready_bytes(1000, 1000), 0);
+    EXPECT_EQ(src->ready_bytes(2000, std::numeric_limits<std::int64_t>::max()), 500);
+    EXPECT_EQ(src->ready_bytes(kFileSize, 1), 0);
+    EXPECT_EQ(src->ready_bytes(std::numeric_limits<std::int64_t>::min(), 1), 0);
+    avail_->mark_complete(1);
+    EXPECT_EQ(src->ready_bytes(900, 1550), 1550);
+    EXPECT_EQ(src->ready_bytes(900, 1700), 1600);
+    src->cancel();
+    mapper_.reset();
+    avail_.reset();
+    EXPECT_EQ(src->ready_bytes(0, 10), 0);
+}
+
+TEST_F(ByteSourceTest, ReadyBytesAccountsForThePreviousFileInTheFirstPiece) {
+    lt::file_storage files;
+    files.set_piece_length(kPieceLength);
+    files.add_file("show/intro.bin", 875);
+    files.add_file("show/feature.bin", 1400);
+    files.add_file("show/end.bin", 225);
+    files.set_num_pieces(kNumPieces);
+    ByteRangeMapper mapper(files, 1);
+    ByteSource src(lt::torrent_handle{}, 1, file_path_, mapper, *avail_);
+    avail_->mark_complete(0);
+    EXPECT_EQ(src.ready_bytes(100, 1000), 25);
+    avail_->mark_complete(1);
+    EXPECT_EQ(src.ready_bytes(100, 1300), 1025);
+    avail_->mark_complete(2);
+    EXPECT_EQ(src.ready_bytes(100, 1400), 1300);
+}
+
 // --- file_size() ---
 
 TEST_F(ByteSourceTest, FileSize) {
@@ -360,6 +398,30 @@ TEST_F(ByteSourceTest, FileSize) {
 }
 
 // --- read_from_disk edge cases ---
+
+TEST_F(ByteSourceTest, InvalidLengthNeverOpensAFile) {
+    mark_all_complete();
+    auto src = make_source();
+    EXPECT_NO_THROW(EXPECT_EQ(src->read(1500, -1).error(), make_error_code(errc::invalid_argument)));
+    EXPECT_EQ(src->stats().disk_reads, 0);
+}
+
+TEST_F(ByteSourceTest, ReadsStopAtTheSelectedFileBeforeMappingTheRange) {
+    mark_all_complete();
+    auto src = make_source();
+    auto tail = src->read(kFileSize - 3, std::numeric_limits<std::int64_t>::max());
+    ASSERT_TRUE(tail.ok());
+    ASSERT_EQ(tail.value().size(), 3u);
+    for (int i = 0; i < 3; ++i) EXPECT_EQ(tail.value()[i], test_byte(kFileSize - 3 + i));
+    EXPECT_EQ(src->read(-1, 10).error(), make_error_code(errc::invalid_argument));
+    EXPECT_TRUE(src->read(kFileSize, 1).value().empty());
+    EXPECT_TRUE(src->read(0, 0).value().empty());
+    EXPECT_EQ(src->stats().disk_reads, 1);
+    EXPECT_FALSE(src->is_available(1500, -1));
+    EXPECT_FALSE(src->is_available(1500, std::numeric_limits<std::int64_t>::max()));
+    src->cancel();
+    EXPECT_EQ(src->read(1500, -1).error(), make_error_code(errc::cancelled));
+}
 
 TEST_F(ByteSourceTest, ReadFromNonExistentFile) {
     mark_all_complete();
@@ -444,6 +506,105 @@ TEST_F(ByteSourcePiecesTest, APieceOnDiskWhenTheStreamStartsIsReadFromTheFile) {
 
     ASSERT_TRUE(result.ok());
     for (int i = 0; i < 100; ++i) EXPECT_EQ(result.value()[i], test_byte(i)) << i;
+    EXPECT_EQ(pieces->reads.load(), 0);
+}
+
+TEST_F(ByteSourcePiecesTest, OneFileReadForAResidentRangeAcrossPieces) {
+    mark_all_complete();
+    auto pieces = std::make_shared<FakePieceReader>();
+    auto src = make_reading_source(pieces);
+    auto data = src->read(998, 1111);
+    ASSERT_TRUE(data.ok());
+    ASSERT_EQ(data.value().size(), 1111u);
+    for (int i = 0; i < 1111; ++i) EXPECT_EQ(data.value()[i], test_byte(998 + i));
+    EXPECT_EQ(pieces->reads.load(), 0);
+    EXPECT_EQ(src->stats().disk_reads, 1);
+}
+
+TEST_F(ByteSourcePiecesTest, ResidentRangeWaitsForTheFileAndReturnsOnlyBytesStillThere) {
+    mark_all_complete();
+    auto pieces = std::make_shared<FakePieceReader>();
+    bool ready = false;
+    ByteSource src(lt::torrent_handle{}, 0, file_path_, *mapper_, *avail_,
+                   std::chrono::milliseconds(0), pieces, 0, [&] { return ready; });
+    auto pending = src.read(998, 1111);
+    EXPECT_EQ(pending.error(), make_error_code(errc::timeout_waiting_for_piece));
+    EXPECT_EQ(src.stats().disk_reads, 0);
+    std::filesystem::resize_file(file_path_, 1004);
+    ready = true;
+    auto data = src.read(998, 1111);
+    ASSERT_TRUE(data.ok());
+    ASSERT_EQ(data.value().size(), 6u);
+    for (int i = 0; i < 6; ++i) EXPECT_EQ(data.value()[i], test_byte(998 + i));
+    EXPECT_EQ(pieces->reads.load(), 0);
+    EXPECT_EQ(src.stats().disk_reads, 1);
+}
+
+TEST_F(ByteSourcePiecesTest, ANewMiddlePieceMustNotBeReadFromTheFile) {
+    avail_->mark_complete(0);
+    avail_->mark_complete(2);
+    auto pieces = std::make_shared<FakePieceReader>();
+    pieces->answers.emplace(1, filled(kPieceLength, 'X'));
+    auto src = make_reading_source(pieces);
+    avail_->mark_complete(1);
+    auto data = src->read(998, 1111);
+    ASSERT_TRUE(data.ok());
+    ASSERT_EQ(data.value().size(), 1111u);
+    for (int i = 0; i < 1111; ++i) {
+        const auto pos = 998 + i;
+        EXPECT_EQ(data.value()[i], pos >= 1000 && pos < 2000 ? 'X' : test_byte(pos));
+    }
+    EXPECT_EQ(pieces->reads.load(), 1);
+    EXPECT_EQ(src->stats().disk_reads, 2);
+}
+
+// Opt in with --gtest_also_run_disabled_tests and the exact filter in
+// docs/OTTIMIZZAZIONI-CPP.md. No wall-clock threshold in the unit suite.
+TEST_F(ByteSourcePiecesTest, DISABLED_ResidentReadCost) {
+    using Clock = std::chrono::steady_clock;
+    constexpr int chunk = 65536;
+    constexpr int count = 65536;
+    constexpr int probes = 512;
+    constexpr int reads = 2048;
+    lt::file_storage files;
+    files.set_piece_length(chunk);
+    files.add_file("test.bin", std::int64_t{chunk} * count);
+    files.set_num_pieces(count);
+    ByteRangeMapper mapper(files, 0);
+    PieceAvailabilityIndex index(count, chunk, chunk);
+    for (int i = 0; i < count; ++i) index.mark_complete(i);
+    // A logical 4 GiB index. Materialize just the two pieces actually read.
+    std::vector<std::uint8_t> bytes(2 * chunk);
+    for (int i = 0; i < 2 * chunk; ++i) bytes[i] = test_byte(i);
+    {
+        std::ofstream file(file_path_, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        ASSERT_TRUE(file.good());
+    }
+    auto pieces = std::make_shared<FakePieceReader>();
+    ByteSource src(lt::torrent_handle{}, 0, file_path_, mapper, index,
+                   std::chrono::seconds(1), pieces);
+    auto started = Clock::now();
+    std::int64_t ready = 0;
+    for (int i = 0; i < probes; ++i) ready += src.ready_bytes(i, chunk);
+    auto elapsed = Clock::now() - started;
+    ASSERT_EQ(ready, std::int64_t{probes} * chunk);
+    std::printf("ready_bytes probes=%d ns=%lld\n", probes,
+                static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count()));
+    for (const int offset : {0, chunk / 2}) {
+        const auto before = src.stats().disk_reads;
+        started = Clock::now();
+        for (int i = 0; i < reads; ++i) {
+            auto data = src.read(offset, chunk);
+            ASSERT_TRUE(data.ok());
+            ASSERT_EQ(data.value().size(), chunk);
+            ASSERT_TRUE(std::equal(data.value().begin(), data.value().end(), bytes.begin() + offset));
+        }
+        elapsed = Clock::now() - started;
+        std::printf("resident offset=%d reads=%d disk_reads=%lld ns=%lld\n", offset, reads,
+                    static_cast<long long>(src.stats().disk_reads - before),
+                    static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count()));
+    }
     EXPECT_EQ(pieces->reads.load(), 0);
 }
 

@@ -1,0 +1,56 @@
+SeekServe: keep the downloaded prefix when promoting a partially filled slot.
+
+The picker remembers blocks already received during prefetch. If the file
+becomes wanted before its last physical slot is full, export those blocks so
+the completed piece can pass verification. Preserve 0001 for an empty range.
+
+--- a/src/part_file.cpp
++++ b/src/part_file.cpp
+@@ -350,13 +350,31 @@
+ 		auto file = open_file(aux::open_mode::read_only, ec);
+ 		if (ec) return;
+ 
++		// Priority changes fence writes to this storage. The last slot may
++		// still be only partly downloaded, so bound reads by the actual EOF.
++		// pread_all otherwise discards the byte count on a short read.
++		l.unlock();
++		std::int64_t part_size;
++		try
++		{
++			part_size = file.get_size();
++		}
++		catch (storage_error const& err)
++		{
++			ec = err.ec;
++			return;
++		}
++		l.lock();
++
+ 		for (; piece < end; ++piece)
+ 		{
+ 			auto const i = m_piece_map.find(piece);
+-			int const block_to_copy = int(std::min(m_piece_size - piece_offset, size));
+-			if (i != m_piece_map.end())
++			auto const piece_span = std::min(m_piece_size - piece_offset, size);
++			if (i != m_piece_map.end() && slot_offset(i->second) + piece_offset < part_size)
+ 			{
+ 				slot_index_t const slot = i->second;
++				auto const available = part_size - slot_offset(slot) - piece_offset;
++				int const block_to_copy = int(std::min(piece_span, available));
+ 
+ 				if (!buf) buf.reset(new char[std::size_t(m_piece_size)]);
+ 
+@@ -404,9 +422,11 @@
+ 					}
+ 				}
+ 			}
+-			file_offset += block_to_copy;
++			// A later piece can occupy an earlier slot on disk. Keep its
++			// destination offset even if we only copied a prefix here.
++			file_offset += piece_span;
+ 			piece_offset = 0;
+-			size -= block_to_copy;
++			size -= piece_span;
+ 		}
+ 	}
+ 

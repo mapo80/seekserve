@@ -1,0 +1,93 @@
+SeekServe: leave room for a seek during a network stall.
+
+A remote seeder can fill the TCP stream with speculative blocks while
+the reader is stalled. Cancelling those requests after a seek is too
+late. Adapt the queue to the observed transfer rate and peer delay on
+BitTorrent connections with live deadlines. Keep the existing minimum,
+maximum, slow start and snub handling. Do not divert a regular refill
+to an older partial while this peer can still supply the first deadline.
+
+--- a/src/peer_connection.cpp
++++ b/src/peer_connection.cpp
+@@ -4988,6 +4988,7 @@
+ 		// the desired download queue size
+ 		int const queue_time = m_settings.get_int(settings_pack::request_queue_time);
+ 
++		auto const t = m_torrent.lock();
+ 		// when we're in slow-start mode we increase the desired queue size every
+ 		// time we receive a piece, no need to adjust it here (other than
+ 		// enforcing the upper limit)
+@@ -4999,7 +5000,6 @@
+ 			// the minimum number of requests is 2 and the maximum is 48
+ 			// the block size doesn't have to be 16. So we first query the
+ 			// torrent for it
+-			auto t = m_torrent.lock();
+ 			int const bs = t->block_size();
+ 
+ 			TORRENT_ASSERT(bs > 0);
+@@ -5007,6 +5007,28 @@
+ 			std::int64_t const desired_queue_size = std::int64_t(queue_time) * download_rate / bs;
+ 			m_desired_queue_size = aux::clamp_assign<std::uint16_t>(desired_queue_size);
+ 		}
++
++#ifndef TORRENT_DISABLE_STREAMING
++		// Once queued in a remote TCP send buffer, speculative blocks
++		// cannot be recalled by a seek. Keep enough blocks outstanding
++		// for two connection-to-unchoke intervals while streaming. The
++		// handshake includes path latency, so high RTT gets more room.
++		if (t && t->num_time_critical_pieces() && type() == connection_type::bittorrent
++			&& m_request_time.num_samples() >= 2)
++		{
++			int const horizon = 2 * std::clamp(int(total_milliseconds(
++				m_last_unchoked.get(m_connect) - m_connect)), 25, 1500);
++			// After the first sample, request time measures block spacing.
++			// Use it even before the first rate tick. Retain the measured
++			// rate when a late block temporarily skews that spacing.
++			int const from_spacing = horizon / std::max(1, m_request_time.mean());
++			int const rate = std::max(download_rate, int(m_downloaded_last_second));
++			auto const from_rate = std::int64_t(rate) * horizon / 1000 / t->block_size();
++			int const limit = std::max(from_spacing, int(from_rate));
++			if (m_desired_queue_size > limit)
++				m_desired_queue_size = aux::clamp_assign<std::uint16_t>(limit);
++		}
++#endif
+ 
+ 		if (m_desired_queue_size > m_max_out_request_queue)
+ 			m_desired_queue_size = m_max_out_request_queue;
+--- a/src/request_blocks.cpp
++++ b/src/request_blocks.cpp
+@@ -165,6 +165,25 @@
+ 			bits = &fast_mask;
+ 		}
+ 
++		auto options = c.picker_options();
++		// After a seek, finishing the old partial first serializes two
++		// pieces. Prefer the earliest deadline while this peer can still
++		// fill it. Keep parole and the allowed-fast filter intact.
++		if (c.type() == connection_type::bittorrent && !ordered.empty()
++			&& (*bits)[ordered.front()]
++			&& !(options & piece_picker::on_parole))
++		{
++			piece_index_t const first = ordered.front();
++			piece_picker::downloading_piece info;
++			p.piece_info(first, info);
++			if (!info.locked && info.finished + info.writing + info.requested
++				< p.blocks_in_piece(first))
++			{
++				options &= ~piece_picker::prioritize_partials;
++				options |= piece_picker::ignore_partial_limit;
++			}
++		}
++
+ 		// picks the interesting pieces from this peer
+ 		// the integer is the number of pieces that
+ 		// should be guaranteed to be available for download
+@@ -175,7 +194,7 @@
+ 		// then use this mode.
+ 		picker_flags_t const flags = p.pick_pieces(*bits, interesting_pieces
+ 			, num_requests, prefer_contiguous_blocks, c.peer_info_struct()
+-			, c.picker_options(), suggested, t.num_peers()
++			, options, suggested, t.num_peers()
+ 			, ses.stats_counters());
+ 
+ #ifndef TORRENT_DISABLE_LOGGING

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <condition_variable>
 #include <functional>
 #include <unordered_map>
 #include <mutex>
@@ -44,6 +45,7 @@ private:
     std::atomic<bool> running_{false};
     std::mutex notify_mu_;
     std::condition_variable notify_cv_;
+    bool notified_ = false;  // guarded by notify_mu_
 };
 
 } // namespace seekserve

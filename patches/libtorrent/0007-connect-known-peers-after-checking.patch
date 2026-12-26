@@ -1,0 +1,16 @@
+SeekServe: do not wait for the next session tick after checking local metadata.
+
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -9679,6 +9679,11 @@
+ 
+ 		start_announcing();
+ 
++		// With metadata already present, start() could not use the peers
++		// supplied at add time while the files were being checked. Spend
++		// the remaining connect boost now, under the usual peer limits.
++		if (num_peers() == 0 && want_peers_download()) do_connect_boost();
++
+ 		maybe_connect_web_seeds();
+ 	}
+ 

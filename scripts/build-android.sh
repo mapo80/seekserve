@@ -137,7 +137,7 @@ done
 # and so the folders of the machine: the rest is the same from any of them.
 code_sha256() {
     local copy
-    copy="$(mktemp)"
+    copy="$(mktemp "${TMPDIR:-/tmp}/seekserve-hash.XXXXXXXX")"
     "$NDK_BIN/llvm-objcopy" --remove-section .note.gnu.build-id "$1" "$copy"
     (sha256sum "$copy" 2> /dev/null || shasum -a 256 "$copy") | cut -d' ' -f1
     rm -f "$copy"
