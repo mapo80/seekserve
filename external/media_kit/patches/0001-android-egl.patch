@@ -1,0 +1,11 @@
+--- a/video/out/opengl/egl_helpers.c
++++ b/video/out/opengl/egl_helpers.c
+@@ -195,7 +195,7 @@
+         // Add the context flags only for GLES - GL has been attempted above
+         EGLint attrs[] = {
+             EGL_CONTEXT_CLIENT_VERSION, 2,
+-            es ? EGL_CONTEXT_FLAGS_KHR : EGL_NONE, ctx_flags,
++            es && ctx_flags ? EGL_CONTEXT_FLAGS_KHR : EGL_NONE, ctx_flags,
+             EGL_NONE
+         };
+ 

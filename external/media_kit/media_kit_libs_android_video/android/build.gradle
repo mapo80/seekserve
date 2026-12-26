@@ -1,0 +1,55 @@
+// SeekServe fork of media_kit_libs_android_video 1.3.8, under the package MIT license.
+group = 'com.alexmercerind.media_kit_libs_android_video'
+version = '1.3.8'
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.11.1'
+    }
+}
+
+apply plugin: 'com.android.library'
+
+def repo = new File(projectDir.canonicalFile, '../../../..').canonicalFile
+def platforms = ['android-arm64': 'arm64-v8a', 'android-arm': 'armeabi-v7a', 'android-x64': 'x86_64']
+def targets = (findProperty('target-platform') ?: 'android-arm64').split(',').collect { platform ->
+    def abi = platforms[platform.trim()]
+    if (!abi) throw new GradleException("Unsupported SeekServe Android platform: $platform")
+    abi
+}.unique()
+
+android {
+    namespace = 'com.alexmercerind.media_kit_libs_android_video'
+    compileSdk = 36
+    defaultConfig {
+        minSdk = 28
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+// One generated source directory per target. Changing target-platform must
+// never pick up the native files from an earlier universal build.
+targets.each { abi ->
+    def generated = layout.buildDirectory.dir("seekserve-media/$abi").get().asFile
+    def output = new File(generated, abi)
+    def script = new File(repo, 'scripts/media-build.sh')
+    def prepare = tasks.register("prepareMedia_${abi.replace('-', '_')}", Exec) {
+        inputs.files(script, new File(repo, 'scripts/media-audit.py'),
+                     new File(repo, 'scripts/media-codecs.sh'),
+                     new File(repo, 'scripts/media-symbols.py'),
+                     new File(repo, 'external/media_kit/patches/0001-android-egl.patch'),
+                     file('src/main/cpp/helper.c'))
+        inputs.property('abi', abi)
+        outputs.files(new File(output, 'libmpv.so'), new File(output, 'libmediakitandroidhelper.so'))
+        commandLine 'bash', script.absolutePath, abi, output.absolutePath
+    }
+    android.sourceSets.main.jniLibs.srcDir(generated)
+    tasks.named('preBuild').configure { dependsOn prepare }
+}
