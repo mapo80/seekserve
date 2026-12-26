@@ -23,7 +23,8 @@ struct _VideoOutput {
   EGLSurface egl_surface; /* Place holder surface for activating egl context */
   guint8* pixel_buffer;
   TextureSW* texture_sw;
-  GMutex mutex; /* Only used in S/W rendering. */
+  GMutex mutex; /* Guards scheduling between libmpv and the GTK thread. */
+  guint frame_source;
   mpv_handle* handle;
   mpv_render_context* render_context;
   gint64 width;
@@ -44,6 +45,12 @@ static void video_output_dispose(GObject* object) {
   // Make sure that no more callbacks are invoked from mpv.
   if (self->render_context) {
     mpv_render_context_set_update_callback(self->render_context, NULL, NULL);
+  }
+  // With the producer disconnected, remove any idle before releasing its
+  // texture. GTK dispatch and output disposal both run on the platform thread.
+  if (self->frame_source != 0) {
+    g_source_remove(self->frame_source);
+    self->frame_source = 0;
   }
 
   // H/W
@@ -117,6 +124,45 @@ static void video_output_init(VideoOutput* self) {
   self->destroyed = FALSE;
   g_mutex_init(&self->mutex);
 }
+
+#ifdef MPV_RENDER_API_TYPE_SW
+static gboolean render_software_frame(gpointer data) {
+  auto* self = static_cast<VideoOutput*>(data);
+  // libmpv can signal the next frame during rendering. Drop the scheduling
+  // lock before entering the renderer so that notification is never lost.
+  g_mutex_lock(&self->mutex);
+  self->frame_source = 0;
+  g_mutex_unlock(&self->mutex);
+  if (self->destroyed) return G_SOURCE_REMOVE;
+  gint64 width = video_output_get_width(self);
+  gint64 height = video_output_get_height(self);
+  if (width > 0 && height > 0) {
+    gint32 size[]{(gint32)width, (gint32)height};
+    gint32 pitch = 4 * (gint32)width;
+    mpv_render_param params[]{
+        {MPV_RENDER_PARAM_SW_SIZE, size},
+        {MPV_RENDER_PARAM_SW_FORMAT, (void*)"rgb0"},
+        {MPV_RENDER_PARAM_SW_STRIDE, &pitch},
+        {MPV_RENDER_PARAM_SW_POINTER, self->pixel_buffer},
+        {MPV_RENDER_PARAM_INVALID, (void*)0},
+    };
+    mpv_render_context_render(self->render_context, params);
+    fl_texture_registrar_mark_texture_frame_available(
+        self->texture_registrar,
+        FL_TEXTURE(self->texture_sw));
+  }
+  return G_SOURCE_REMOVE;
+}
+
+static void schedule_software_frame(void* data) {
+  auto* self = static_cast<VideoOutput*>(data);
+  g_mutex_lock(&self->mutex);
+  if (self->frame_source == 0) {
+    self->frame_source = gdk_threads_add_idle(render_software_frame, self);
+  }
+  g_mutex_unlock(&self->mutex);
+}
+#endif
 
 VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
                               FlView* view,
@@ -232,6 +278,8 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
                 hardware_acceleration_supported = TRUE;
                 g_print("media_kit: VideoOutput: H/W rendering with isolated EGL context.\n");
               } else {
+                fl_texture_registrar_unregister_texture(
+                    texture_registrar, FL_TEXTURE(self->texture_gl));
                 g_printerr("media_kit: VideoOutput: Failed to create mpv_render_context.\n");
               }
             } else {
@@ -253,12 +301,19 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
       g_printerr("media_kit: VideoOutput: EGL display or context is invalid.\n");
     }
   }
+  if (!hardware_acceleration_supported) {
+    // Drop partial EGL initialization even when registration or mpv failed.
+    g_clear_object(&self->texture_gl);
+    if (self->egl_context != EGL_NO_CONTEXT) {
+      eglDestroyContext(self->egl_display, self->egl_context);
+      self->egl_context = EGL_NO_CONTEXT;
+    }
+  }
 #ifdef MPV_RENDER_API_TYPE_SW
   if (!hardware_acceleration_supported) {
     g_printerr("media_kit: VideoOutput: S/W rendering.\n");
     // H/W rendering failed. Fallback to S/W rendering.
     self->pixel_buffer = g_new0(guint8, SW_RENDERING_PIXEL_BUFFER_SIZE);
-    self->texture_gl = NULL;
     self->texture_sw = texture_sw_new(self);
     if (fl_texture_registrar_register_texture(texture_registrar,
                                               FL_TEXTURE(self->texture_sw))) {
@@ -269,38 +324,7 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
       if (mpv_render_context_create(&self->render_context, self->handle,
                                     params) == 0) {
         mpv_render_context_set_update_callback(
-            self->render_context,
-            [](void* data) {
-              gdk_threads_add_idle(
-                  [](gpointer data) -> gboolean {
-                    VideoOutput* self = (VideoOutput*)data;
-                    if (self->destroyed) {
-                      return FALSE;
-                    }
-                    g_mutex_lock(&self->mutex);
-                    gint64 width = video_output_get_width(self);
-                    gint64 height = video_output_get_height(self);
-                    if (width > 0 && height > 0) {
-                      gint32 size[]{(gint32)width, (gint32)height};
-                      gint32 pitch = 4 * (gint32)width;
-                      mpv_render_param params[]{
-                          {MPV_RENDER_PARAM_SW_SIZE, size},
-                          {MPV_RENDER_PARAM_SW_FORMAT, (void*)"rgb0"},
-                          {MPV_RENDER_PARAM_SW_STRIDE, &pitch},
-                          {MPV_RENDER_PARAM_SW_POINTER, self->pixel_buffer},
-                          {MPV_RENDER_PARAM_INVALID, (void*)0},
-                      };
-                      mpv_render_context_render(self->render_context, params);
-                      fl_texture_registrar_mark_texture_frame_available(
-                          self->texture_registrar,
-                          FL_TEXTURE(self->texture_sw));
-                    }
-                    g_mutex_unlock(&self->mutex);
-                    return FALSE;
-                  },
-                  data);
-            },
-            self);
+            self->render_context, schedule_software_frame, self);
       }
     }
   }

@@ -24,7 +24,7 @@ static void video_output_manager_init(VideoOutputManager* self) {
 
 static void video_output_manager_dispose(GObject* object) {
   VideoOutputManager* self = VIDEO_OUTPUT_MANAGER(object);
-  g_hash_table_unref(self->video_outputs);
+  g_clear_pointer(&self->video_outputs, g_hash_table_unref);
   G_OBJECT_CLASS(video_output_manager_parent_class)->dispose(object);
 }
 
@@ -42,19 +42,16 @@ VideoOutputManager* video_output_manager_new(
   return video_output_manager;
 }
 
-void video_output_manager_create(VideoOutputManager* self,
-                                 gint64 handle,
-                                 VideoOutputConfiguration configuration,
-                                 TextureUpdateCallback texture_update_callback,
-                                 gpointer texture_update_callback_context) {
-  if (!g_hash_table_contains(self->video_outputs, GINT_TO_POINTER(handle))) {
-    g_autoptr(VideoOutput) video_output = video_output_new(
-        self->texture_registrar, self->view, handle, configuration);
-    video_output_set_texture_update_callback(
-        video_output, texture_update_callback, texture_update_callback_context);
-    g_hash_table_insert(self->video_outputs, GINT_TO_POINTER(handle),
-                        g_object_ref(video_output));
-  }
+VideoOutput* video_output_manager_create(
+    VideoOutputManager* self,
+    gint64 handle,
+    VideoOutputConfiguration configuration) {
+  gpointer key = GINT_TO_POINTER(handle);
+  if (g_hash_table_contains(self->video_outputs, key)) return nullptr;
+  VideoOutput* output = video_output_new(
+      self->texture_registrar, self->view, handle, configuration);
+  g_hash_table_insert(self->video_outputs, key, output);
+  return output;
 }
 
 void video_output_manager_set_size(VideoOutputManager* self,
@@ -69,7 +66,5 @@ void video_output_manager_set_size(VideoOutputManager* self,
 }
 
 void video_output_manager_dispose(VideoOutputManager* self, gint64 handle) {
-  if (g_hash_table_contains(self->video_outputs, GINT_TO_POINTER(handle))) {
-    g_hash_table_remove(self->video_outputs, GINT_TO_POINTER(handle));
-  }
+  g_hash_table_remove(self->video_outputs, GINT_TO_POINTER(handle));
 }

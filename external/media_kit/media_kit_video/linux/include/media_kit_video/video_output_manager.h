@@ -28,26 +28,12 @@ VideoOutputManager* video_output_manager_new(
     FlTextureRegistrar* texture_registrar,
     FlView* view);
 
-/**
- * @brief Creates a new |VideoOutput| instance for given |handle|.
- *
- * @param self |VideoOutputManager| reference.
- * @param handle |mpv_handle| reference casted to gint64.
- * @param width Preferred width of the video. Pass `NULL` for using texture
- * dimensions based on video's resolution.
- * @param height Preferred height of the video. Pass `NULL` for using texture
- * dimensions based on video's resolution.
- * @param enable_hardware_acceleration Whether to enable hardware acceleration.
- * @param texture_update_callback Callback invoked when the texture ID updates
- * i.e. video dimensions changes.
- * @param texture_update_callback_context Context passed to
- * |texture_update_callback|.
- */
-void video_output_manager_create(VideoOutputManager* self,
-                                 gint64 handle,
-                                 VideoOutputConfiguration configuration,
-                                 TextureUpdateCallback texture_update_callback,
-                                 gpointer texture_update_callback_context);
+// The manager owns the new output. An already active handle returns nullptr
+// so callers never overwrite its callback or allocate a duplicate context.
+VideoOutput* video_output_manager_create(
+    VideoOutputManager* self,
+    gint64 handle,
+    VideoOutputConfiguration configuration);
 
 /**
  * @brief Sets the required video output size. This forces |VideoOutput| to

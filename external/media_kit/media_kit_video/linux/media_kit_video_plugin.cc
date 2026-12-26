@@ -31,6 +31,59 @@ struct _MediaKitVideoPlugin {
 
 G_DEFINE_TYPE(MediaKitVideoPlugin, media_kit_video_plugin, g_object_get_type())
 
+namespace {
+constexpr char kResizeTarget[] = "media-kit-resize-target";
+
+struct ResizeTarget {
+  GWeakRef plugin;
+  gint64 handle;
+};
+
+struct PendingResize {
+  GWeakRef output;
+  gint64 id, width, height;
+};
+
+// The raster thread queues dimensions only. Build Flutter values on the
+// platform thread, provided this exact output and its plugin still exist.
+gboolean send_resize(gpointer data) {
+  auto* pending = static_cast<PendingResize*>(data);
+  g_autoptr(GObject) output = G_OBJECT(g_weak_ref_get(&pending->output));
+  if (!output) return G_SOURCE_REMOVE;
+  auto* target = static_cast<ResizeTarget*>(
+      g_object_get_data(output, kResizeTarget));
+  g_autoptr(GObject) owner = G_OBJECT(g_weak_ref_get(&target->plugin));
+  if (!owner) return G_SOURCE_REMOVE;
+
+  FlValue* rect = fl_value_new_map();
+  fl_value_set_string_take(rect, "left", fl_value_new_int(0));
+  fl_value_set_string_take(rect, "top", fl_value_new_int(0));
+  fl_value_set_string_take(rect, "width", fl_value_new_int(pending->width));
+  fl_value_set_string_take(rect, "height", fl_value_new_int(pending->height));
+  g_autoptr(FlValue) result = fl_value_new_map();
+  fl_value_set_string_take(result, "handle", fl_value_new_int(target->handle));
+  fl_value_set_string_take(result, "id", fl_value_new_int(pending->id));
+  fl_value_set_string_take(result, "rect", rect);
+  fl_method_channel_invoke_method(MEDIA_KIT_VIDEO_PLUGIN(owner)->channel,
+                                  "VideoOutput.Resize", result, nullptr,
+                                  nullptr, nullptr);
+  return G_SOURCE_REMOVE;
+}
+
+void queue_resize(gint64 id, gint64 width, gint64 height, gpointer output) {
+  auto* pending = g_new0(PendingResize, 1);
+  g_weak_ref_init(&pending->output, output);
+  pending->id = id;
+  pending->width = width;
+  pending->height = height;
+  g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, send_resize, pending, [](gpointer p) {
+    auto* pending = static_cast<PendingResize*>(p);
+    g_weak_ref_clear(&pending->output);
+    g_free(pending);
+  });
+}
+}  // namespace
+
 static void media_kit_video_plugin_handle_method_call(
     MediaKitVideoPlugin* self,
     FlMethodCall* method_call) {
@@ -74,52 +127,20 @@ static void media_kit_video_plugin_handle_method_call(
     configuration_value.enable_hardware_acceleration =
         configuration_enable_hardware_acceleration;
 
-    typedef struct _VideoOutputTextureUpdateCallbackData {
-      FlMethodChannel* channel;
-      gint64 handle;
-    } VideoOutputTextureUpdateCallbackData;
-    // TODO(@alexmercerind): Fix memory leak.
-    VideoOutputTextureUpdateCallbackData* data =
-        g_new0(VideoOutputTextureUpdateCallbackData, 1);
-    data->channel = self->channel;
-    data->handle = handle_value;
-    video_output_manager_create(
-        self->video_output_manager, handle_value, configuration_value,
-        [](gint64 id, gint64 width, gint64 height, gpointer context) {
-          auto data = (VideoOutputTextureUpdateCallbackData*)context;
-          FlMethodChannel* channel = data->channel;
-          gint64 handle = data->handle;
-          FlValue* rect = fl_value_new_map();
-          fl_value_set_string_take(rect, "left", fl_value_new_int(0));
-          fl_value_set_string_take(rect, "top", fl_value_new_int(0));
-          fl_value_set_string_take(rect, "width", fl_value_new_int(width));
-          fl_value_set_string_take(rect, "height", fl_value_new_int(height));
-          FlValue* result = fl_value_new_map();
-          fl_value_set_string_take(result, "handle", fl_value_new_int(handle));
-          fl_value_set_string_take(result, "id", fl_value_new_int(id));
-          fl_value_set_string_take(result, "rect", rect);
-
-          typedef struct {
-            FlMethodChannel* channel;
-            FlValue* result;
-          } IdleCallbackData;
-
-          IdleCallbackData* idle_data = g_new0(IdleCallbackData, 1);
-          idle_data->channel = channel;
-          idle_data->result = result;
-
-          // `fl_method_channel_invoke_method` should be called from PlatformThread.
-          g_idle_add([](gpointer user_data) -> gboolean {
-            IdleCallbackData* idle_data = (IdleCallbackData*)user_data;
-            fl_method_channel_invoke_method(idle_data->channel, "VideoOutput.Resize",
-                                          idle_data->result, NULL, NULL, NULL);
-            g_free(idle_data);
-            return G_SOURCE_REMOVE;
-          }, idle_data);
-        },
-        data);
-    FlValue* result = fl_value_new_null();
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+    if (auto* output = video_output_manager_create(
+            self->video_output_manager, handle_value, configuration_value)) {
+      auto* target = g_new0(ResizeTarget, 1);
+      target->handle = handle_value;
+      g_weak_ref_init(&target->plugin, self);
+      g_object_set_data_full(G_OBJECT(output), kResizeTarget, target,
+                             [](gpointer p) {
+                               auto* target = static_cast<ResizeTarget*>(p);
+                               g_weak_ref_clear(&target->plugin);
+                               g_free(target);
+                             });
+      video_output_set_texture_update_callback(output, queue_resize, output);
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (g_strcmp0(method, "VideoOutputManager.SetSize") == 0) {
     FlValue* arguments = fl_method_call_get_args(method_call);
     FlValue* handle = fl_value_lookup_string(arguments, "handle");
@@ -137,27 +158,23 @@ static void media_kit_video_plugin_handle_method_call(
     }
     video_output_manager_set_size(self->video_output_manager, handle_value,
                                   width_value, height_value);
-    FlValue* result = fl_value_new_null();
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (g_strcmp0(method, "VideoOutputManager.Dispose") == 0) {
     FlValue* arguments = fl_method_call_get_args(method_call);
     FlValue* handle = fl_value_lookup_string(arguments, "handle");
     gint64 handle_value =
         g_ascii_strtoll(fl_value_get_string(handle), NULL, 10);
     video_output_manager_dispose(self->video_output_manager, handle_value);
-    FlValue* result = fl_value_new_null();
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
 
   } else if (g_strcmp0(method, "Utils.EnterNativeFullscreen") == 0) {
     utils_enter_native_fullscreen(
         gtk_widget_get_toplevel(GTK_WIDGET(self->view)));
-    FlValue* result = fl_value_new_null();
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (g_strcmp0(method, "Utils.ExitNativeFullscreen") == 0) {
     utils_exit_native_fullscreen(
         gtk_widget_get_toplevel(GTK_WIDGET(self->view)));
-    FlValue* result = fl_value_new_null();
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
@@ -165,7 +182,10 @@ static void media_kit_video_plugin_handle_method_call(
 }
 
 static void media_kit_video_plugin_dispose(GObject* object) {
-  MEDIA_KIT_VIDEO_PLUGIN(object)->screen_wake.Set(false);
+  auto* self = MEDIA_KIT_VIDEO_PLUGIN(object);
+  self->screen_wake.Set(false);
+  g_clear_object(&self->video_output_manager);
+  g_clear_object(&self->channel);
   G_OBJECT_CLASS(media_kit_video_plugin_parent_class)->dispose(object);
 }
 
