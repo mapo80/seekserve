@@ -30,7 +30,7 @@ The SDK through `5e3e46a` predates [patch 0016](../../patches/libtorrent/0016-sn
 
 **The median recovery time fell from 996 to 146 ms** across [15 alternating pairs](data/http-recovery-0015.csv), a reduction of 85.3% between medians. The candidate recovered sooner in 14 of the 15 pairs. The median of the individual savings was 758 ms. Sorted paired savings 4 through 12 spanned 518–1,217 ms. In the first pair the candidate took 299 ms longer.
 
-Both executables ran `PassengerLeads.CachedSeeksDuringOutageAndPendingRangeRecovers` against the same calibrated SOCKS5 fixture. Each process used local metadata, a known seeder and a fresh cache. After the proxy held an actual packet for 1,200 ms it delivered at 32 KiB/s for 600 ms. **The recovery clock starts at restoration to 2 MiB/s and ends when the full 256 KiB Range body arrives.** The pending request has already waited through the outage and the slow phase. The probe checks for a missing piece before starting the pending request.
+Both executables ran `PassengerLeads.CachedSeeksDuringOutageAndPendingRangeRecovers` against the same calibrated SOCKS5 fixture. Each process used local metadata, a known seeder and a fresh cache. After the proxy held an actual packet for 1,200 ms it delivered at 32 KiB/s for 600 ms. **The recovery clock starts at restoration to 2 MiB/s and ends when the full 256 KiB Range body arrives.** The pending request has already waited through the outage and the slow phase. The probe validates any cache hits, then keeps the first distant Range that stays pending for 1,200 ms while the proxy holds data.
 
 | Across 15 processes per build | 0.5.7 at `41bb711` | Through 0015 |
 |---|---:|---:|

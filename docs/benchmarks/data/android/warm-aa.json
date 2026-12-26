@@ -1,0 +1,471 @@
+{
+  "versions": {
+    "control": {
+      "sdk": "294a153188cdc50619a63c93b97f878d27df2f73ddb6c17f7033c12c40e0095b",
+      "apk": "130eb94f048c735647b29b7ee1108ccb40116770c6f3fe784e167be086da59a9",
+      "native": {
+        "libapp.so": "7ee823ee55f09d71155d6d11ee781b5fe3d0da86f53249355c086ab8c0a2df09",
+        "libflutter.so": "f96eed2914eced887c4cece145330a0e6fabe877ca0f397e96135b7c7d116d64",
+        "libmediakitandroidhelper.so": "104ffc2c4d7fae9be9186876204cdb94705fa9aa03dd49ed6f965e40041b491a",
+        "libmpv.so": "7f34e69e97cc610940f9bd95c0bb168925633e4ed307a44140dafe3f9f3c9c1f"
+      }
+    },
+    "candidate": {
+      "sdk": "294a153188cdc50619a63c93b97f878d27df2f73ddb6c17f7033c12c40e0095b",
+      "apk": "130eb94f048c735647b29b7ee1108ccb40116770c6f3fe784e167be086da59a9",
+      "native": {
+        "libapp.so": "7ee823ee55f09d71155d6d11ee781b5fe3d0da86f53249355c086ab8c0a2df09",
+        "libflutter.so": "f96eed2914eced887c4cece145330a0e6fabe877ca0f397e96135b7c7d116d64",
+        "libmediakitandroidhelper.so": "104ffc2c4d7fae9be9186876204cdb94705fa9aa03dd49ed6f965e40041b491a",
+        "libmpv.so": "7f34e69e97cc610940f9bd95c0bb168925633e4ed307a44140dafe3f9f3c9c1f"
+      }
+    }
+  },
+  "scenario": {
+    "rounds": 1,
+    "films": [
+      "fast.mp4",
+      "film.mkv",
+      "tail.mp4"
+    ],
+    "cold": false,
+    "prepared": false,
+    "cap": 1048576,
+    "seeks": "17625,35125,8625,31375,12000",
+    "start": 0,
+    "lead": 3900,
+    "delay": 3000,
+    "interval": 1950
+  },
+  "emulator": "emulator-5582",
+  "android": "35",
+  "cpu": "arm64-v8a",
+  "captures": [
+    {
+      "case": "00-control-fast.mp4",
+      "arm": "control",
+      "number": 0,
+      "film": "fast.mp4",
+      "valid": true,
+      "load1": 171.56,
+      "timing": null,
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 5030226060147,
+          "visible_ns": 5030431389834,
+          "ms": 205.33,
+          "frame": 1,
+          "exact": false,
+          "present_ns": 5030432328939,
+          "present_ms": 206.269
+        },
+        {
+          "target_ms": 17625,
+          "start_ns": 5033227385899,
+          "visible_ns": 5033314339834,
+          "ms": 86.954,
+          "frame": 423,
+          "exact": true,
+          "present_ns": 5033314807066,
+          "present_ms": 87.421
+        },
+        {
+          "target_ms": 35125,
+          "start_ns": 5035178814275,
+          "visible_ns": 5035247188834,
+          "ms": 68.375,
+          "frame": 843,
+          "exact": true,
+          "present_ns": 5035247408483,
+          "present_ms": 68.594
+        },
+        {
+          "target_ms": 8625,
+          "start_ns": 5037131010609,
+          "visible_ns": 5037214387834,
+          "ms": 83.377,
+          "frame": 207,
+          "exact": true,
+          "present_ns": 5037214622234,
+          "present_ms": 83.612
+        },
+        {
+          "target_ms": 31375,
+          "start_ns": 5039083539943,
+          "visible_ns": 5039165021834,
+          "ms": 81.482,
+          "frame": 753,
+          "exact": true,
+          "present_ns": 5039165254610,
+          "present_ms": 81.715
+        },
+        {
+          "target_ms": 12000,
+          "start_ns": 5041039340111,
+          "visible_ns": 5041097161834,
+          "ms": 57.822,
+          "frame": 288,
+          "exact": true,
+          "present_ns": 5041097541361,
+          "present_ms": 58.201
+        }
+      ]
+    },
+    {
+      "case": "00-candidate-fast.mp4",
+      "arm": "candidate",
+      "number": 0,
+      "film": "fast.mp4",
+      "valid": true,
+      "load1": 128.8,
+      "timing": null,
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 5049319943073,
+          "visible_ns": 5049479838875,
+          "ms": 159.896,
+          "frame": 0,
+          "exact": true,
+          "present_ns": 5049480366949,
+          "present_ms": 160.424
+        },
+        {
+          "target_ms": 17625,
+          "start_ns": 5052322772616,
+          "visible_ns": 5052380444875,
+          "ms": 57.672,
+          "frame": 423,
+          "exact": true,
+          "present_ns": 5052380671158,
+          "present_ms": 57.899
+        },
+        {
+          "target_ms": 35125,
+          "start_ns": 5054274359242,
+          "visible_ns": 5054364359875,
+          "ms": 90.001,
+          "frame": 843,
+          "exact": true,
+          "present_ns": 5054364839200,
+          "present_ms": 90.48
+        },
+        {
+          "target_ms": 8625,
+          "start_ns": 5056229754160,
+          "visible_ns": 5056280556875,
+          "ms": 50.803,
+          "frame": 207,
+          "exact": true,
+          "present_ns": 5056280943910,
+          "present_ms": 51.19
+        },
+        {
+          "target_ms": 31375,
+          "start_ns": 5058182467369,
+          "visible_ns": 5058263300875,
+          "ms": 80.834,
+          "frame": 753,
+          "exact": true,
+          "present_ns": 5058263805036,
+          "present_ms": 81.338
+        },
+        {
+          "target_ms": 12000,
+          "start_ns": 5060140831995,
+          "visible_ns": 5060213877875,
+          "ms": 73.046,
+          "frame": 288,
+          "exact": true,
+          "present_ns": 5060214179829,
+          "present_ms": 73.348
+        }
+      ]
+    },
+    {
+      "case": "00-candidate-film.mkv",
+      "arm": "candidate",
+      "number": 0,
+      "film": "film.mkv",
+      "valid": true,
+      "load1": 95.12,
+      "timing": null,
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 5067382475665,
+          "visible_ns": 5067554572958,
+          "ms": 172.097,
+          "frame": 0,
+          "exact": true,
+          "present_ns": 5067556725457,
+          "present_ms": 174.25
+        },
+        {
+          "target_ms": 17625,
+          "start_ns": 5070385620583,
+          "visible_ns": 5070480172958,
+          "ms": 94.552,
+          "frame": 423,
+          "exact": true,
+          "present_ns": 5070480603500,
+          "present_ms": 94.983
+        },
+        {
+          "target_ms": 35125,
+          "start_ns": 5072337313917,
+          "visible_ns": 5072414372958,
+          "ms": 77.059,
+          "frame": 843,
+          "exact": true,
+          "present_ns": 5072414625167,
+          "present_ms": 77.311
+        },
+        {
+          "target_ms": 8625,
+          "start_ns": 5074289469585,
+          "visible_ns": 5074363410958,
+          "ms": 73.941,
+          "frame": 207,
+          "exact": true,
+          "present_ns": 5074363671501,
+          "present_ms": 74.202
+        },
+        {
+          "target_ms": 31375,
+          "start_ns": 5076241715753,
+          "visible_ns": 5076296958958,
+          "ms": 55.243,
+          "frame": 753,
+          "exact": true,
+          "present_ns": 5076297292670,
+          "present_ms": 55.577
+        },
+        {
+          "target_ms": 12000,
+          "start_ns": 5078195293504,
+          "visible_ns": 5078280380958,
+          "ms": 85.087,
+          "frame": 288,
+          "exact": true,
+          "present_ns": 5078280960337,
+          "present_ms": 85.667
+        }
+      ]
+    },
+    {
+      "case": "00-control-film.mkv",
+      "arm": "control",
+      "number": 0,
+      "film": "film.mkv",
+      "valid": true,
+      "load1": 75.13,
+      "timing": null,
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 5085374011465,
+          "visible_ns": 5085498219500,
+          "ms": 124.208,
+          "frame": 1,
+          "exact": false,
+          "present_ns": 5085498488048,
+          "present_ms": 124.477
+        },
+        {
+          "target_ms": 17625,
+          "start_ns": 5088385191008,
+          "visible_ns": 5088643344500,
+          "ms": 258.153,
+          "frame": 423,
+          "exact": true,
+          "present_ns": 5088644731383,
+          "present_ms": 259.54
+        },
+        {
+          "target_ms": 35125,
+          "start_ns": 5090341055884,
+          "visible_ns": 5090507698500,
+          "ms": 166.643,
+          "frame": 843,
+          "exact": true,
+          "present_ns": 5090509594384,
+          "present_ms": 168.538
+        },
+        {
+          "target_ms": 8625,
+          "start_ns": 5092307307427,
+          "visible_ns": 5092555410500,
+          "ms": 248.103,
+          "frame": 207,
+          "exact": true,
+          "present_ns": 5092556300969,
+          "present_ms": 248.994
+        },
+        {
+          "target_ms": 31375,
+          "start_ns": 5094261746970,
+          "visible_ns": 5094521960500,
+          "ms": 260.214,
+          "frame": 753,
+          "exact": true,
+          "present_ns": 5094526958470,
+          "present_ms": 265.212
+        },
+        {
+          "target_ms": 12000,
+          "start_ns": 5096214397096,
+          "visible_ns": 5096633789500,
+          "ms": 419.392,
+          "frame": 288,
+          "exact": true,
+          "present_ns": 5096634707346,
+          "present_ms": 420.31
+        }
+      ]
+    },
+    {
+      "case": "00-control-tail.mp4",
+      "arm": "control",
+      "number": 0,
+      "film": "tail.mp4",
+      "valid": true,
+      "load1": 60.83,
+      "timing": null,
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 5105574968433,
+          "visible_ns": 5106897538917,
+          "ms": 1322.57,
+          "frame": 1,
+          "exact": false,
+          "present_ns": 5106897779517,
+          "present_ms": 1322.811
+        },
+        {
+          "target_ms": 17625,
+          "start_ns": 5108577181851,
+          "visible_ns": 5108663896917,
+          "ms": 86.715,
+          "frame": 423,
+          "exact": true,
+          "present_ns": 5108664297143,
+          "present_ms": 87.115
+        },
+        {
+          "target_ms": 35125,
+          "start_ns": 5110529553186,
+          "visible_ns": 5110580075917,
+          "ms": 50.523,
+          "frame": 843,
+          "exact": true,
+          "present_ns": 5110580680186,
+          "present_ms": 51.127
+        },
+        {
+          "target_ms": 8625,
+          "start_ns": 5112481562937,
+          "visible_ns": 5112563507917,
+          "ms": 81.945,
+          "frame": 207,
+          "exact": true,
+          "present_ns": 5112563629229,
+          "present_ms": 82.066
+        },
+        {
+          "target_ms": 31375,
+          "start_ns": 5114433594146,
+          "visible_ns": 5114498283917,
+          "ms": 64.69,
+          "frame": 753,
+          "exact": true,
+          "present_ns": 5114498645480,
+          "present_ms": 65.051
+        },
+        {
+          "target_ms": 12000,
+          "start_ns": 5116389512938,
+          "visible_ns": 5116463332917,
+          "ms": 73.82,
+          "frame": 288,
+          "exact": true,
+          "present_ns": 5116463746938,
+          "present_ms": 74.234
+        }
+      ]
+    },
+    {
+      "case": "00-candidate-tail.mp4",
+      "arm": "candidate",
+      "number": 0,
+      "film": "tail.mp4",
+      "valid": true,
+      "load1": 42.56,
+      "timing": null,
+      "frames": [
+        {
+          "target_ms": 0,
+          "start_ns": 5128316874777,
+          "visible_ns": 5128497250916,
+          "ms": 180.376,
+          "frame": 1,
+          "exact": false,
+          "present_ns": 5128497693944,
+          "present_ms": 180.819
+        },
+        {
+          "target_ms": 17625,
+          "start_ns": 5131318477696,
+          "visible_ns": 5131412815916,
+          "ms": 94.338,
+          "frame": 423,
+          "exact": true,
+          "present_ns": 5131413332904,
+          "present_ms": 94.855
+        },
+        {
+          "target_ms": 35125,
+          "start_ns": 5133270364363,
+          "visible_ns": 5133347061916,
+          "ms": 76.698,
+          "frame": 843,
+          "exact": true,
+          "present_ns": 5133347352405,
+          "present_ms": 76.988
+        },
+        {
+          "target_ms": 8625,
+          "start_ns": 5135222940489,
+          "visible_ns": 5135263363916,
+          "ms": 40.423,
+          "frame": 207,
+          "exact": true,
+          "present_ns": 5135263724030,
+          "present_ms": 40.784
+        },
+        {
+          "target_ms": 31375,
+          "start_ns": 5137174726865,
+          "visible_ns": 5137246026916,
+          "ms": 71.3,
+          "frame": 753,
+          "exact": true,
+          "present_ns": 5137246310115,
+          "present_ms": 71.583
+        },
+        {
+          "target_ms": 12000,
+          "start_ns": 5139126611283,
+          "visible_ns": 5139213708916,
+          "ms": 87.098,
+          "frame": 288,
+          "exact": true,
+          "present_ns": 5139214151533,
+          "present_ms": 87.54
+        }
+      ]
+    }
+  ]
+}

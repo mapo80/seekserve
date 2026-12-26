@@ -97,7 +97,14 @@ top on short ones. The geometry tests cover two lines at the default
 size. Long paragraphs or maximum text scaling can occupy more of the
 video on small screens.
 
-All 217 tests in the UI package passed. The measured run loaded all
+The test named `Italian size controls update the same active cue at 100, 150 and 200 percent`
+originally found no Italian size action in an English-only test host.
+The [host configuration](../ADOPTION.md#subtitle-rendering) now resolves
+Italian and passes its translated track labels. The sample and the same
+active cue rendered at 20, 30 and 40 logical pixels. Reset restored 20.
+No video control rebuild or track selection occurred during adjustment.
+
+All 218 tests in the UI package passed. The measured run loaded all
 groups in one isolate. Use the following commands from the repository
 root for the usual per-file checks. The final command regenerates the
 Flutter captures in the documentation directory.

@@ -21,14 +21,27 @@ class ReportedMeasurements(unittest.TestCase):
         for case, valid, complete, expected, wins in [
                 ('prep-link', (3, 5), 3, (143.786, 199.219), 0),
                 ('prep-final', (6, 5), 5, (447.587, 296.656), 3),
-                ('cold-final', (6, 6), 6, (4841.9945, 1732.401), 5)]:
+                ('cold-final', (6, 6), 6, (4841.9945, 1732.401), 5),
+                ('start-0016', (3, 3), 3, (5681.246, 1526.623), 3),
+                ('prepared-0016', (3, 3), 3, (236.131, 152.231), 3)]:
             with self.subTest(case=case):
                 trial = read(case + '.json')
-                self.assertEqual(len(trial['captures']), 12)
+                scenario = trial['scenario']
+                self.assertEqual(len(trial['captures']), 2 * len(scenario['films']) * scenario['rounds'])
                 a, b = [trial['versions'][key] for key in ('control', 'candidate')]
                 self.assertEqual(a['apk'], b['apk'])
                 self.assertNotEqual(a['sdk'], b['sdk'])
                 self.assertEqual(a['native'], b['native'])
+                if case.endswith('0016'):
+                    self.assertEqual(trial['versions'], read('warm-release.json')['versions'])
+                    self.assertEqual(scenario['cap'], 1048576)
+                    self.assertTrue(all(t['frames'][0]['present_ms'] is not None
+                                        for t in trial['captures']))
+                if case == 'prepared-0016':
+                    for arm, expected_ms in [('control', 2961.33), ('candidate', 2915.507)]:
+                        self.assertEqual(median(t['timing']['preparation_ms']
+                                                for t in trial['captures'] if t['arm'] == arm),
+                                         expected_ms)
                 arms = {'control': {}, 'candidate': {}}
                 for take in trial['captures']:
                     if not take['valid']:
@@ -107,6 +120,40 @@ class ReportedMeasurements(unittest.TestCase):
             self.assertEqual(sum(r['frame'] == round(r['target_ms'] * FPS / 1000)
                                  for r in samples), hits)
 
+    def test_warm_release_repeat_keeps_both_rejected_captures_and_checks_each_jump(self):
+        trial = read('warm-repeat-0016.json')
+        first = read('warm-release.json')
+        self.assertEqual(trial['versions'], first['versions'])
+        self.assertEqual(trial['scenario'], first['scenario'])
+        self.assertEqual([t['case'] for t in trial['captures'] if not t['valid']],
+                         ['00-control-tail.mp4', '00-candidate-tail.mp4'])
+        paired = {}
+        for take in trial['captures']:
+            if take['valid']:
+                paired.setdefault((take['film'], take['number']), {})[take['arm']] = take['frames'][1:]
+        self.assertEqual(len(paired), 5)
+        old, new = ([f for pair in paired.values() for f in pair[arm]]
+                    for arm in ('control', 'candidate'))
+        for rows, expected, worst in [(old, 70.922, 1125.521), (new, 74.235, 748.636)]:
+            self.assertEqual([r['target_ms'] for r in rows], [17625, 35125, 8625, 31375, 12000] * 5)
+            self.assertTrue(all(f['frame'] == round(f['target_ms'] * FPS / 1000) for f in rows))
+            self.assertEqual(median(f['ms'] for f in rows), expected)
+            self.assertEqual(max(f['ms'] for f in rows), worst)
+        self.assertEqual(sum(a['ms'] > b['ms'] for a, b in zip(old, new)), 13)
+
+    def test_identical_player_and_engine_measure_the_spread_without_a_code_change(self):
+        trial = read('warm-aa.json')
+        release = read('warm-release.json')
+        for arm, typical, slowest in [('control', 83.377, 419.392), ('candidate', 76.698, 94.552)]:
+            self.assertEqual(trial['versions'][arm], release['versions']['candidate'])
+            takes = [t for t in trial['captures'] if t['arm'] == arm]
+            self.assertEqual({t['film'] for t in takes if t['valid']}, set(trial['scenario']['films']))
+            jumps = [f for t in takes for f in t['frames'][1:]]
+            self.assertEqual(len(jumps), 15)
+            self.assertTrue(all(f['frame'] == round(f['target_ms'] * FPS / 1000) for f in jumps))
+            self.assertEqual(median(f['ms'] for f in jumps), typical)
+            self.assertEqual(max(f['ms'] for f in jumps), slowest)
+
     def test_release_sdk_counters_are_flat_over_fifteen_buffered_jumps(self):
         takes = read('read-deltas.json')
         self.assertEqual([t['film'] for t in takes], ['fast.mp4', 'film.mkv', 'tail.mp4'])
@@ -161,6 +208,26 @@ class ReportedMeasurements(unittest.TestCase):
         self.assertEqual(len(all_runs), 9)
         self.assertEqual(sum(row["passed"] for row in all_runs), 1)
         self.assertEqual(all_runs[7]["phases"], report["phases"])
+
+    def test_release_gestures_keep_all_attempts_and_replay_the_presentation_samples(self):
+        runs = read('ui-release.json')
+        self.assertEqual([r['run'] for r in runs], [f'ui-v11-{i:02}' for i in range(1, 16)])
+        self.assertEqual([r['run'] for r in runs if r['passed']], ['ui-v11-11', 'ui-v11-13'])
+        repeats = read('ui-repeat-release.json')
+        self.assertEqual([r['passed'] for r in repeats], [False, False, True])
+        self.assertEqual(repeats[1]['phases'][2]['present_gaps'], 1)
+        self.assertEqual(sum(r['passed'] for r in runs + repeats), 3)
+        path = DATA / 'ui-release-pass'
+        report = ui_frames.evaluate((path / 'events.log').read_text(),
+                                    read('ui-release-pass/fences.json'),
+                                    int((path / 'period-ns.txt').read_text()))
+        self.assertEqual(report, read('ui-release-pass/ui.json'))
+        self.assertEqual(report['phases'], runs[10]['phases'])
+        self.assertTrue(report['passed'])
+        for phase, hz in zip(report['phases'][1:3], (60.017, 59.992)):
+            self.assertEqual((phase['moves'], phase['presents'], phase['present_gaps']),
+                             (180, 180, 0))
+            self.assertEqual(phase['present_hz'], hz)
 
     def test_matched_lifetime_runs_isolate_the_descriptor_class(self):
         for build, peak, rest in (("before", 1024, {136}), ("fix", 151, {136}),

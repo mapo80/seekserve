@@ -234,6 +234,8 @@ Widget playback(BuildContext context, String url, String title) {
 | An app-provided choice, such as a translation | Supply `extraSubtitles`, handle `onExtraSubtitleSelected` and set `selectedExtraSubtitleId`. Use [SsSubtitleHost](../flutter_seekserve_ui/lib/src/player/ss_extra_subtitles.dart) for source and timing. | Pass a line to `host.showLine(text)` and clear it with `host.showLine(null)`. The [same Flutter text widget](../flutter_seekserve_ui/lib/src/player/ss_subtitle_text.dart) draws that line. The selected ID suppresses the standard cue during gaps. |
 | Return to a standard track | Stop listening to the old source, clear its line, clear the custom ID and select the desired track. | The overlay resumes the standard cue. A custom widget painted separately by the host is responsible for its own scaling. |
 
+**Match the app language.** The size editor follows the Flutter locale resolved by the host. It supports Italian and falls back to English. Include the desired locale in the app's `supportedLocales` and configure its localization delegates. Set the host labels separately through `SsVideoPlayer(strings: const SsStrings(subtitles: 'Sottotitoli', subtitlesOff: 'No'), …)`. A translated track name alone does not set the language of the editor. The [Italian widget test](../flutter_seekserve_ui/test/player_view_test.dart) exercises both settings.
+
 The default setting belongs to the mounted player. To keep it across routes, hold one notifier in the profile or app state **above** the player route. Pass a factor such as `1.25` for 125%. Creating it inside `build` would lose the viewer's choice. The host owns the notifier and disposes it when that profile closes.
 
 ```dart

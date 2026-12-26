@@ -55,6 +55,19 @@ Prepared starts separate the time spent fetching data before the tap. In the 001
 
 The earlier 0014 stress trial went in the opposite direction. **All three paired candidate taps were slower** even though preparation fell from 2,972 to 2,660 ms. Two late recordings and two timestamp mismatches left only three complete pairs. Host load ranged from 26.71 to 237.93. A repeat with different CPU and I/O pressure does not establish that the write fix caused the reversal.
 
+### Final engine and subtitle editor
+
+The final comparison uses the 0016 arm64 library and the player with the text size editor. The APK, Flutter, application, JNI and mpv hashes match between the two arms. The process opens a fresh session for each file at a 1 MiB/s ceiling. All twelve starts produced a verified picture and a matching presentation. One-minute host load ranged from 3.52 to 7.13 at launch.
+
+| Tap to composed picture | MP4, front index | MKV | MP4, tail index | Median |
+|---|---:|---:|---:|---:|
+| [Cold](data/android/start-0016.json), 0.5.7 | 5,681 ms | 4,727 ms | 5,687 ms | 5,681 ms |
+| Cold, 0016 | 1,151 ms | 1,527 ms | 2,261 ms | **1,527 ms** |
+| [Prepared](data/android/prepared-0016.json), 0.5.7 | 219 ms | 404 ms | 236 ms | 236 ms |
+| Prepared, 0016 | 143 ms | 152 ms | 227 ms | **152 ms** |
+
+With one pair per container in each scenario, the newer SDK won all six comparisons. The cold median fell **73.1%** and the prepared median fell **35.5%**. Fetching the two ends before the tap took a median of 2,961 ms on 0.5.7 and 2,916 ms on 0016. The test deliberately waits after preparation to arm the recorder. Neither the prefetch nor that idle delay belongs to the tap measurement. These are small samples. Keep the larger trials above and the failed attempts in view when setting a target.
+
 ## Opening, seeking and preparation
 
 A separate instrumented smoke run on the front-index chart observed these milestones. Each row is **one capture**, not a distribution.
@@ -100,6 +113,10 @@ The newer build won seven of 25 comparisons. Several jumps in the same session t
 
 **Where are the bytes?** A [separate diagnostic](data/android/read-deltas.json) sampled SDK counters on either side of the same five seek commands per file. Before the first seek, front-index MP4 and MKV each had 2 requests and 199 disk reads. The tail-index MP4 had 4 requests and 231 disk reads. After the five jumps, those counts were unchanged for every file. Across all **15 jumps**, the four counters recorded **zero additional HTTP requests, disk reads, piece reads or read timeouts**. This demonstrates that the SDK can stay idle during a seek on these short buffered files. It does not show what was in cache during the separate recorded trials or during a jump outside the buffer. [Reproduce the read snapshots](../../tests/android_visible/README.md#separate-player-cache-hits-from-sdk-reads)
 
+**How much can identical builds vary?** In a [control run with identical binaries](data/android/warm-aa.json), both labels used the same 0016 SDK, APK and native libraries. Each label reached all 15 target frames exactly. The medians were 83.4 and 76.7 ms. The slowest jumps took 419.4 and 94.6 ms. Five slower jumps clustered in one MKV session. Host load ranged from 42.56 to 171.56. Session-level variability makes it difficult to attribute the paired regression to the SDK alone.
+
+**Repeating the release comparison.** A [second series](data/android/warm-repeat-0016.json) used the same hashes, targets, timing and order as the first 0016 series. Host load started at 5.18 and reached 227.97. A late recording and a frame with no timestamp match invalidated the first tail-index MP4 pair. All 25 jumps per engine in the five complete pairs reached their exact frame. The median rose from **70.9 to 74.2 ms**. The newer engine won 13 of the 25 comparisons. The slowest observed jumps took 1,126 and 749 ms. The two 0016 trials agree on the direction of the median change and disagree on its magnitude. Neither demonstrates a consistent advantage for warm jumps.
+
 ## Playback changes tested and left out
 
 **Removing a seek during initial GPU setup.** The [resume experiment](data/android/resume.json) opened fully local media at 8.625 seconds, jumped to 31.375 seconds and then back to 17.625 seconds. All 12 runs reached the requested frames exactly, giving 36 matching images and presentations. Six used the production controller and six used a private experiment skipping the first GPU attachment seek. Opening medians were 177 and 180 ms. Subsequent seeks were 132 and 80 ms. In the [cold comparison](data/android/probe-surface.json), the experimental build lost **all four complete pairs**, 1,711 → 3,240 ms. Three of the twelve individual captures failed validation. SeekServe keeps the initial synchronization.
@@ -134,7 +151,20 @@ There were no missed intervals during either gesture in that run. Other trials f
 
 [Three additional trials](data/android/ui-repeat.json) used the same APK bytes with the 0015 engine. In the first two, all 360 motion frames were built and rasterized within budget. Each recorded a single long presentation interval on the fine gesture and failed the strict check despite averaging about 60 Hz. The third failed both motion budgets. No failed run was converted to a pass by changing a threshold.
 
-Run the following offline from the repository root to recalculate the paired medians, resume accuracy, descriptor counts and gesture budget from the [per-frame samples](data/android/ui-pass/). The tests also check that the failed UI trials remain in the report.
+### Release with the subtitle editor
+
+The [first 15 trials with the final APK](data/android/ui-release.json) produced **two complete passes**, runs 11 and 13. Host load at launch ranged from 8.97 to 200.02. The following table shows [run 11 with original event timestamps and presentation fences](data/android/ui-release-pass/). Both gestures also passed in run 13 at 59.993 Hz. Runs 5 and 6 each missed a single presentation interval and failed.
+
+| Phase | Flutter frames | UI p95 / max | Raster p95 / max | Total span p95 | Presentations | Cadence |
+|---|---:|---:|---:|---:|---:|---:|
+| Controls | 50 | 0.48 / 0.66 ms | 2.13 / 2.58 ms | 4.70 ms | 50 | Stationary |
+| Drag | 180 | 0.95 / 2.51 ms | 1.53 / 6.03 ms | 4.73 ms | 180 | 60.017 Hz |
+| Fine seeking | 180 | 0.80 / 1.17 ms | 1.57 / 5.98 ms | 3.98 ms | 180 | 59.992 Hz |
+| Tracks | 44 | 0.95 / 1.85 ms | 3.46 / 7.39 ms | 6.69 ms | 44 | Stationary |
+
+[Three more trials](data/android/ui-repeat-release.json) started with host load between 5.29 and 5.90. The first exceeded its raster budget. In the second, Flutter's two stages stayed within budget on both gestures, but a single presentation gap during fine seeking failed the check. The third passed at 60.013 and 60.004 Hz. Overall, **3 of 18** release trials passed every phase. These results rule out a blanket 60 fps guarantee, including under relatively low host load.
+
+Run the following offline from the repository root to recalculate the paired medians, resume accuracy, descriptor counts and gesture budget from the [first](data/android/ui-pass/) and [release](data/android/ui-release-pass/) per-frame samples. The tests also check that the failed UI trials remain in the report.
 
 ```bash
 (cd tests/android_visible && python3 -B -m unittest -v test_evidence)

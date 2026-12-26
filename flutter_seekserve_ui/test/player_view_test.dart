@@ -3,6 +3,7 @@ import 'package:flutter_seekserve_ui/src/player/ss_player_view.dart';
 import 'package:flutter_seekserve_ui/src/player/ss_extra_subtitles.dart';
 import 'package:flutter_seekserve_ui/src/player/ss_player_overlay.dart';
 import 'package:flutter_seekserve_ui/src/player/ss_player_timeline.dart';
+import 'package:flutter_seekserve_ui/src/player/ss_strings.dart';
 import 'package:flutter_seekserve_ui/src/player/ss_subtitle_choice.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
@@ -80,6 +81,8 @@ class _Movie {
     Size size = const Size(390, 844),
     double textScale = 1,
     bool header = false,
+    Locale locale = const Locale('en'),
+    SsStrings strings = const SsStrings(),
     EdgeInsets insets = EdgeInsets.zero,
     TextDirection direction = TextDirection.ltr,
   }) async {
@@ -103,6 +106,8 @@ class _Movie {
     await tester.pumpWidget(
       WidgetsApp(
         navigatorKey: navigator,
+        locale: locale,
+        supportedLocales: [locale],
         debugShowCheckedModeBanner: false,
         color: const Color(0xff000000),
         textStyle: const TextStyle(fontSize: 14, color: Color(0xffFFFFFF)),
@@ -120,6 +125,7 @@ class _Movie {
               controlBuilds++;
               return SsPlayerOverlay(
                 player: controller.player,
+                strings: strings,
                 timeline: timeline,
                 title: header ? "Film" : null,
                 onBack: header ? () {} : null,
@@ -168,6 +174,40 @@ double _size(WidgetTester tester, String text) {
 }
 
 void main() {
+  testWidgets(
+    'Italian size controls update the same active cue at 100, 150 and 200 percent',
+    (tester) async {
+      final movie = _Movie();
+      await movie.mount(
+        tester,
+        size: const Size(844, 390),
+        locale: const Locale('it'),
+        strings: const SsStrings(subtitles: 'Sottotitoli', subtitlesOff: 'No'),
+      );
+      movie.emit(['Una voce']);
+      await tester.pumpAndSettle();
+      await movie.tap(tester, 'Sottotitoli');
+      await movie.tap(tester, 'Dimensione testo');
+      final builds = movie.controlBuilds;
+      for (final percent in [100, 150, 200]) {
+        if (percent > 100) {
+          for (var i = 0; i < 10; i++) {
+            await movie.tap(tester, 'Aumenta dimensione sottotitoli');
+          }
+        }
+        expect(find.text('$percent%'), findsOneWidget);
+        expect(_size(tester, 'Cambia la marea.'), percent / 5);
+        expect(_size(tester, 'Una voce'), percent / 5);
+      }
+      await movie.tap(tester, 'Ripristina');
+      await movie.tap(tester, 'Fine');
+      expect(_size(tester, 'Una voce'), 20);
+      expect(movie.selected, isEmpty);
+      expect(movie.controlBuilds, builds);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final left in [true, false]) {
     testWidgets(
       'a two-line caption stays centred with a 52 dp notch on the ${left ? "left" : "right"}',

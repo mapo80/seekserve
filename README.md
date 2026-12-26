@@ -282,13 +282,14 @@ The [Android measurement guide](tests/android_visible/README.md) runs a private 
 
 | Android release test | Observed outcome | Conditions |
 |---|---|---|
-| Cold tap → composed frame | **4,842 → 1,732 ms**, 64.2% less waiting | [Six complete pairs](docs/benchmarks/data/android/cold-final.json), 0.5.7 vs 0015, same player and 1 MiB/s ceiling. Five wins. |
-| Prepared tap → composed frame | **448 → 297 ms** after 2,975 ms of candidate preparation | [Five complete pairs](docs/benchmarks/data/android/prep-final.json). Three wins. The [earlier stress run](docs/benchmarks/android-visible.md#recheck-with-disk-write-protection) regressed from 144 to 199 ms. |
+| Cold tap → composed frame | **5,681 → 1,527 ms**, 73.1% less waiting | [Final SDK and subtitle UI](docs/benchmarks/android-visible.md#final-engine-and-subtitle-editor), 1 MiB/s ceiling. Three wins in three pairs. |
+| Prepared tap → composed frame | **236 → 152 ms**, 35.5% less waiting | [Three pairs](docs/benchmarks/data/android/prepared-0016.json) after 2,916 ms of candidate preparation. All images matched presentation timestamps. |
+| Larger sample before the shutdown fix | **4,842 → 1,732 ms** cold, **448 → 297 ms** prepared | [Six cold and five prepared pairs](docs/benchmarks/android-visible.md#recheck-with-disk-write-protection). An earlier stress run regressed from 144 to 199 ms prepared. |
 | One prepared front-index MP4 | **130 ms** after 2,859 ms of preparation | [Single observation](docs/benchmarks/android-visible.md#opening-seeking-and-preparation) with prefetch complete before the tap. |
 | Four seeks within a complete file | **99, 62, 77 and 58 ms** | One run with exact frames 753, 207, 843 and 423 and matching SurfaceFlinger presentations. |
 | Warm seeks, paired replay | **63.9 → 79.3 ms** | [Four complete sessions per engine](docs/benchmarks/android-visible.md#warm-seek-comparisons), 16 exact seeks each. These trials showed a regression. |
-| Warm seeks, 0016 and subtitle editor | **75.5 → 106.6 ms** | [Five complete sessions](docs/benchmarks/android-visible.md#release-player-with-reversed-target-order), reversed order plus a keyframe. Separate SDK counters stayed flat during 15 buffered jumps. |
-| Flutter drag and fine seeking | **59.99 and 59.97 Hz** in a complete pass | 180 movements per gesture, no missed intervals. [One of nine initial trials](docs/benchmarks/data/android/ui-initial.json) passed every phase. Host contention produced substantial drops in other trials. |
+| Warm seeks, 0016 and subtitle editor | **75.5 → 106.6 ms**, then **70.9 → 74.2 ms** | [Two trials with 25 jumps per engine each](docs/benchmarks/android-visible.md#release-player-with-reversed-target-order). Separate SDK counters stayed flat during 15 buffered jumps. |
+| Flutter drag and fine seeking | **60.017 and 59.992 Hz** in one complete pass | 180 presentations per gesture. [Three of 18 release trials](docs/benchmarks/android-visible.md#release-with-the-subtitle-editor) passed every phase. Some trials missed refreshes even at lower host load. |
 
 These are [composed Android frames](docs/benchmarks/android-visible.md). The native FFmpeg table measures the first decoded image. The video itself runs at 24 fps. Cold Android playback still took seconds under load.
 
