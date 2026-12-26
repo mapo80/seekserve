@@ -2,7 +2,147 @@
 
 26 December 2026 · Apple M2 Pro · macOS 26.3 · slim Debug · synthetic data over loopback
 
-## Current measurements on a calibrated link
+## Verification on the final 0016 build
+
+The full local suite on the SDK through `67e7971` passed 618 GoogleTest cases across 66 suites. The slim build skipped one test that requires RTTI. Two optional benchmarks were disabled by default. The separate local demo also passed. The loopback filters exclude the three C API constructors that can enable public discovery.
+
+| Binary | Suites | Passed | Skipped | Disabled |
+|---|---:|---:|---:|---:|
+| Unit | 43 | 381 | 1 | 1 |
+| C API | 1 | 53 | 0 | 0 |
+| Integration | 22 | 184 | 0 | 1 |
+
+The first full run with 0016 had 617 passes, one skip and one failure. In `StuckBlocks.TheEngineAsksAnotherPeerForThem` the engine issued a kick and the Range returned HTTP 206 after 5,544 ms. The final status sample at the four-second deadline showed just one seed. It requires two seeds, a waiting reader and a new kick at the same time. The complete rerun passed with the same binaries and thresholds. The Range server recorded 2,757 ms of waiting on the successful repeat, including the deliberate stall.
+
+These are individual measurements during the two full suite runs. See the 15-pair comparison below for the distribution before the last shutdown-only patch.
+
+| One run each | Initial full run | Full rerun |
+|---|---:|---:|
+| First piece from a known peer | 133 ms | 129 ms |
+| Distant first Range | 508 ms | 506 ms |
+| MP4 head → tail → head | 507 ms | 507 ms |
+| HTTP recovery after full restoration | 145 ms | 142 ms |
+| Downloaded from pause to response | 324,608 B | 318,464 B |
+
+## Recovery and decoding through patch 0015
+
+The SDK through `5e3e46a` predates [patch 0016](../../patches/libtorrent/0016-snapshot-the-final-file-priorities.patch), which changes how a requested disk flush captures the last file selection on shutdown. The complete validation of that change is reported separately below. These are local HTTP and FFmpeg measurements. For the Android display clock see [visible frames on Android](android-visible.md).
+
+**The median recovery time fell from 996 to 146 ms** across [15 alternating pairs](data/http-recovery-0015.csv), a reduction of 85.3% between medians. The candidate recovered sooner in 14 of the 15 pairs. The median of the individual savings was 758 ms. Sorted paired savings 4 through 12 spanned 518–1,217 ms. In the first pair the candidate took 299 ms longer.
+
+Both executables ran `PassengerLeads.CachedSeeksDuringOutageAndPendingRangeRecovers` against the same calibrated SOCKS5 fixture. Each process used local metadata, a known seeder and a fresh cache. After the proxy held an actual packet for 1,200 ms it delivered at 32 KiB/s for 600 ms. **The recovery clock starts at restoration to 2 MiB/s and ends when the full 256 KiB Range body arrives.** The pending request has already waited through the outage and the slow phase. The probe checks for a missing piece before starting the pending request.
+
+| Across 15 processes per build | 0.5.7 at `41bb711` | Through 0015 |
+|---|---:|---:|
+| Recovery p50 | 996 ms | 146 ms |
+| Recovery minimum – maximum | 642–6,621 ms | 132–1,307 ms |
+| Median downloaded bytes from pause to response | 1,678,848 | 314,368 |
+| Median initial jump at 1 MiB/s, including hits | 1,780 ms | 299 ms |
+| Median of per-process cached p50, 30 reads of 256 KiB | 4.961 ms | 4.414 ms |
+| Median of per-process cached p95 | 6.997 ms | 7.551 ms |
+| Slowest individual cached read | 15.909 ms | 425.401 ms |
+| Processes passing all assertions | 14/15 | 15/15 |
+
+The release exceeded the 5,000 ms recovery limit in pair 10. Its result remains in the table. The release requested one missing piece in the range 43–45 and the candidate always requested piece 45. Each odd pair started with the release. Before a pair, the runner waited for one-minute host load below 25, capped at three minutes per group and twelve minutes overall. Pair starts ranged from 14.64 to 24.36. The host could still become busy while a process ran. Cached p95 got slower in this series. Individual requests on this host sometimes took longer than a second.
+
+Earlier stress runs through 0014 produced 13/15 and 14/15 recovery wins, with medians of 782 → 216 and 1,027 → 153 ms respectively. The release missed the cached-read limit in the first series. The candidate missed it in the second at 106.395 ms p95 against 100 ms. In the first series one known-peer startup took 10,000 ms against the 950 ms limit. Those failed checks are retained separately from the fresh 0015 series.
+
+### Startup, long reads and FFmpeg
+
+All 20 startup and outage checks across five repetitions passed through 0015. The median known-peer first piece took 174 ms at 2 MiB/s. A distant first Range took 507 ms at 512 KiB/s. The MP4 head → tail → head sequence took 576 ms at 1 MiB/s. The three sequential reads per mode were variable. They reached 1,074 KiB/s at the median without delay (824–2,036 KiB/s) and 1,536 KiB/s with a 150 ms delay (1,015–1,583 KiB/s). These samples cannot establish a throughput gain.
+
+The [FFmpeg data](data/frame-recovery-0015.csv) groups three trials per container. Each mode starts independently. A row joins runs by container and repetition number. `before_selection_ms` is time spent before the tap. `first_ms` starts with selection and ends at the first correct software-decoded frame hash. For each cold run we summed both clocks before computing the median.
+
+| Median in ms | Cold add to hash | Preparation | Tap after preparation | Tap during partial prefetch |
+|---|---:|---:|---:|---:|
+| Front-index MP4 | 539 | 2,339 | 86 | 1,651 |
+| MKV | 568 | 2,209 | 132 | 1,604 |
+| Tail-index MP4 | 1,106 | 2,236 | 79 | 1,640 |
+| All nine | 598 | 2,224 | 86 | 1,640 |
+
+Prepared taps ranged from 47 to 1,013 ms. For 36 nonzero disk seeks the median was 85.5 ms, p95 was 185 ms and the slowest was 582 ms. The decoder matched 3,888 consecutive frame hashes across 27 playback runs, all 45 disk positions including the first frame and all 45 fault or control frames.
+
+The separate fault replay used 1 MiB/s and the same 1,200 ms blackout and 600 ms slow phase. The CSV uses the same units as the log. It includes the elapsed time until an actual packet was blocked, the time of full restoration and the recovery interval. The control seek had one 8,991 ms outlier. The initial open in the interrupted-seek series reached 7,326 ms before that fault was armed.
+
+| Nine trials per operation | Total p50 | Total maximum | After restoration p50 | After restoration maximum |
+|---|---:|---:|---:|---:|
+| Control selection | 536 ms | 868 ms | — | — |
+| Control seek | 775 ms | 8,991 ms | — | — |
+| Interruption at selection | 2,371 ms | 3,738 ms | 555 ms | 1,922 ms |
+| Interruption during seek | 2,581 ms | 4,655 ms | 530 ms | 2,786 ms |
+
+## Playback correctness and teardown through patch 0016
+
+### Verified bytes at a file change
+
+The full offline run through 0014 passed the priority assertion in `MultiFileTorrent.ThePlayersFileComesFirst` and failed a later comparison against the seeder's bytes. A controlled disk test reproduced the failure. Piece 288 had passed its hash check while one mapped write was held before the OS call. Both files measured 4,195,538 bytes. The local copy differed from byte 4,189,283, exactly the start of the pending piece in E02. After the write completed the entire file matched.
+
+**The player could receive HTTP 206 with incorrect data.** Selecting E02 while that write was pending advertised `offline_ready=true`. The real Range server returned 4,096 bytes for the tail, but the body differed from the seeder. Status and length alone would have missed the problem.
+
+| Same blocked write, file change and tail Range | Correct body | Offline marker held until write | Source during write |
+|---|---|---|---|
+| Through 0014 | No | No | Direct file read |
+| ByteSource correction alone | Yes | No | libtorrent |
+| Completion correction alone | No | Yes | Direct file read |
+| Both corrections | Yes | Yes | libtorrent |
+
+[ByteSource](../../seekserve-core/src/byte_source.cpp) samples the download queue immediately after taking the availability snapshot. A piece still being written goes through libtorrent's store buffer. Pieces already persisted keep their direct file reads. An empty snapshot skips the extra query. [Patch 0015](../../patches/libtorrent/0015-notify-completion-after-pending-writes.patch) keeps the picker while a seed has outstanding writes. File notifications resume from the first pending piece on the normal disk callbacks. A reader can request the data as soon as it is verified. The file notification waits for completed writes. This is a visibility check for readers, with no power-loss durability guarantee.
+
+The opt-in `DelayedWrite.*` tests use a private build of the mapped disk backend, an isolated SOCKS5 seeder and a real loopback HTTP request. The normal SDK contains no fault injection. The tests verify the response body and the source of the bytes while the write is still blocked. After releasing it, they compare the entire file and verify a new selection reads directly from disk. The first three scenarios cover a background file, a complete seed and an active reader of a 128 KiB piece with one of its eight blocks held.
+
+Against the pre-fix code all three named cases failed on each of three repetitions. All nine exposed an early notification and offline marker. The two file-change cases also returned six incorrect HTTP bodies. With both fixes the same fixtures passed 9/9 cases.
+
+An experimental disk fence delayed the active reader by 11,370 ms until the fault's safety release. It was discarded. With the normal write callbacks the same controlled requests finished in 1 and 11 ms before the write resumed. These two observations demonstrate ordering under the injected fault. They are too few to estimate latency percentiles.
+
+### Latest selection at shutdown
+
+`DelayedWrite.ShutdownStoresTheLastOfTwoQueuedFileSelections` holds the first 16 KiB block of piece 36, a 128 KiB piece. E02 is playing with E03 in the background. The test queues E01 with E02 behind it, then E02 alone. It verifies that E03 is still present before the disk worker can complete those requests. The test releases the write when shutdown submits a flush. The test then reopens the cache and reads the saved file priorities in order for E01, the subtitle file, E02 and E03.
+
+In ten alternating pairs, all ten snapshots through 0015 retained the earlier priorities `[7, 7, 4, 0]`. Three of those shutdowns warned about an unanswered resume request. Seven returned without that warning. All ten snapshots with [patch 0016](../../patches/libtorrent/0016-snapshot-the-final-file-priorities.patch) stored `[0, 4, 4, 0]`. The named regression test also failed 3/3 times before the change and passed 3/3 after it.
+
+The first priority callback can enqueue the last selection behind an existing disk flush. When saving with a requested flush and a priority job still outstanding, libtorrent now waits asynchronously for that callback and repeats the fence if another such job remains. Regular saves, streaming reads and the shutdown timeout are unchanged. During an earlier five-run development check one patched shutdown exceeded the existing three-second wait under load. A slow or unresponsive disk can still prevent a final save.
+
+`DelayedWrite.AFullDiskLeavesTheFileIncompleteAndAppliesTheLastSelection` injects `ENOSPC` for the same block. It verifies the final selection, the removal of the earlier background file and the absence of both file completion and offline availability. Both builds passed two focused runs each.
+
+### Limits under a stalled disk
+
+Changing files while part of a multi-block piece is still on the disk queue can wait for an outstanding file-priority operation. With a synthetic 12-second write stall, four requests returned correct bytes but took 11,611–12,546 ms. In the active-reader case above, keeping the same selection allowed other blocks to be read immediately.
+
+An experiment deferred priority submission and reduced those four waits to 9, 2, 49 and 28 ms. It lost a queued selection on a full disk and failed to preserve the final selection on shutdown. We rejected that change. Patch 0016 only corrects the saved priorities during a flush.
+
+### Selected episode before background work
+
+The preceding full run had exposed a different failure in `MultiFileTorrent.ThePlayersFileComesFirst`. E02 had reached 1,064,310 bytes when the foreground file completed, above the 1,048,884-byte limit. A seeder-side trace caught the shared boundary piece 32 followed by 56 consecutive lower-priority pieces 33 through 88. That put 917,504 bytes of requests ahead of E01's missing piece 11.
+
+A deterministic picker control starts from that boundary with a two-block request and a contiguous target of 57. Before [patch 0014](../../patches/libtorrent/0014-preserve-priority-between-contiguous-runs.patch) the picker returned all 57 pieces from 32 to 88 in 10/10 trials. With the patch the result was exactly 32 and 11 in 10/10 trials. The picker stops expanding at either priority boundary. It can still use a lower priority when the higher priority cannot fill the request.
+
+Three new priority assertions failed 5/5 times each before the patch. The equal-priority control and two previous final-write cases remained green. After the patch all six `LibtorrentPiecePicker.*` tests passed across five repeats. Five unmodified integration runs and ten instrumented runs passed. Five of the latter held the peer until the priorities were installed. The largest observed E02 transfer at E01 completion was 329,663 bytes across the ten runs. The integration byte limit and the final full-file comparison are unchanged.
+
+### Session destruction after removal
+
+`CApiTest.CallsOnATorrentBeingRemovedAreErrors` stalled during shutdown after 200 removals with four concurrent callers. `LibtorrentRemoval.AQueuedResumeOnlyArmsTheTimerOfALiveTorrent` reproduced a queued resume arming a timer on an aborted torrent 5/5 times. [Patch 0013](../../patches/libtorrent/0013-ignore-late-announces-after-removal.patch) prevents that timer and leaves the live torrent's timer intact. The same test passed 5/5 times after the change.
+
+A separate probe measured only destruction of a session with one removed torrent and a queued resume. The five paired runs alternated order. Both versions returned naturally. There were no peers, trackers, public discovery or transfers.
+
+| Session destruction in ms | Before 0013 | With 0013 |
+|---|---:|---:|
+| Median | 59,445.868 | 4.289 |
+| Minimum – maximum | 59,244.685–59,613.996 | 2.449–14.136 |
+
+The saving concerns teardown of this race. Playback timing starts on a different clock.
+
+### Reliability of the local tests
+
+- The C API harness had two copies of SQLite in the same process. An external process observed both database and shared-memory locks disappear after a single resume query in 5/5 attempts. [SQLite describes this hazard in section 2.3](https://www.sqlite.org/howtocorrupt.html). The original SIGBUS occurred during a concurrent WAL write. The lock loss was reproducible. The page-in failure itself was not reproduced. The test reader now runs in a child process via `posix_spawn`. Lock retention and missing-database cases passed 5/5 each. Seventeen reader controls include live committed and uncommitted WAL data. The two timer cases passed 15/15 each. No database or public API change was needed.
+- `StuckBlocks.TheEngineAsksAnotherPeerForThem` failed its recovery-kick assertion in three focused runs because the peers could still make progress. The test now holds a real packet while two seeders are present and a reader is waiting for piece 30. It requires the kick counter to increase before resuming the original bandwidth limits. The five focused replays returned HTTP 206 after 2,677–3,457 ms, including the pause. Disabling wait focus made both kick assertions fail even though the Range returned HTTP 206. The original 12-second limit remains in place.
+
+### Final local validation
+
+The slim Debug build on this Mac used two low-priority workers and a temporary directory on the same external volume. All 16 patches passed reverse checks. Reversing them together and then applying them in order reproduced all 29 affected files byte for byte. The upstream picker suite passed 148/148. Five translation units also passed syntax checks with streaming disabled. Five repeats of the six local picker cases and the removal test passed 35/35.
+
+The five delayed-write tests ran separately from the standard script. Under high host load the first series passed 13/15. Both failures were the shutdown case, with a warning that one resume request still had no answer at three seconds. The previous selection remained in the cache. An unchanged repeat started below a one-minute load of 25 and passed 15/15. All HTTP bodies, offline marker checks and full-disk cases passed in both series. No test threshold, priority bound or shutdown timeout was increased.
+
+## Earlier calibrated comparison through 0012
 
 The original five-pair result was 761 → 847 ms. To test the fix we rebuilt the release and the candidate and repeated both under the same traffic shaper. We also retained the initial streaming build as a control. All tests use a known peer and local metadata. There is no public discovery. Results measure this link, cache state and machine.
 
@@ -380,6 +520,23 @@ throughput='PassengerLeads.DISABLED_SequentialThroughput'
 BENCH_DELAY=1 "$bin" --gtest_also_run_disabled_tests --gtest_filter="$throughput"
 scripts/benchmark-frames.sh "$bin"
 scripts/benchmark-frames.sh --outage "$bin"
+```
+
+For the complete local replay, use a temporary directory on the same volume as the build. The standard script uses the local-only test filters. The delayed-write executable is a separate opt-in target for 64-bit Unix builds with the mapped disk backend. Its build generates one instrumented source in the build tree. It fails if the pinned libtorrent write site is absent or ambiguous.
+
+```bash
+export TMPDIR="$PWD/build/recovery-tmp"
+mkdir -p "$TMPDIR"
+build="$PWD/build/slim"
+cmake --build "$build" --target seekserve-unit-tests seekserve-capi-tests \
+    seekserve-integration-tests seekserve-demo seekserve-pending-write-tests -j2
+bash scripts/test-offline.sh "$build"
+python3 tests/test_demo_local.py "$build/seekserve-demo/seekserve-demo" -v
+"$build/tests/seekserve-pending-write-tests" --gtest_filter='DelayedWrite.*' --gtest_repeat=3
+"$build/tests/seekserve-unit-tests" \
+    --gtest_filter='LibtorrentPiecePicker.*:LibtorrentRemoval.*' --gtest_repeat=5
+"$build/tests/seekserve-integration-tests" \
+    --gtest_filter='MultiFileTorrent.ThePlayersFileComesFirst:StuckBlocks.TheEngineAsksAnotherPeerForThem'
 ```
 
 For the release comparison set `old` to the absolute path of the release test executable. Run fresh processes, alternating order. Keep failed assertions in the output.
