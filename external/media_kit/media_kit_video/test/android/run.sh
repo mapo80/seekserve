@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
-d=$(mktemp -d)
+d=$(mktemp -d "${TMPDIR:-/tmp}/media-kit.XXXXXX")
 trap 'rm -rf "$d"' EXIT
 if [ -n "${JAVA_HOME:-}" ]; then
   PATH="$JAVA_HOME/bin:$PATH"
@@ -52,3 +52,4 @@ public class MediaKitAndroidHelper {
 JAVA
 javac -d "$d" -sourcepath "$d" "$d"/com/alexmercerind/mediakitandroidhelper/MediaKitAndroidHelper.java "$src"/VideoOutput*.java "$src"/TextureUpdateCallback.java test/android/VideoOutputTest.java
 java -cp "$d" com.alexmercerind.media_kit_video.VideoOutputTest
+sh test/android/screen.sh "$d" "$src"

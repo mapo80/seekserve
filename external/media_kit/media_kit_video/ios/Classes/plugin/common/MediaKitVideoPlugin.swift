@@ -27,9 +27,19 @@ public class MediaKitVideoPlugin: NSObject, FlutterPlugin {
       channel: channel,
       utils: utils
     )
+    #if canImport(Flutter)
+      registrar.publish(instance)
+    #endif
     registrar.addMethodCallDelegate(instance, channel: channel)
   }
 
+  #if canImport(Flutter)
+    public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+      screenWake.set(false)
+    }
+  #endif
+
+  private let screenWake = ScreenWake()
   private let channel: FlutterMethodChannel
   private let videoOutputManager: VideoOutputManager
   private let utils: UtilsProtocol?
@@ -51,6 +61,12 @@ public class MediaKitVideoPlugin: NSObject, FlutterPlugin {
     result: @escaping FlutterResult
   ) {
     switch call.method {
+    case "VideoOutputManager.SetKeepScreenOn":
+      guard let enabled = call.arguments as? Bool else {
+        return result(FlutterError(code: "invalid-arguments", message: "Expected a boolean", details: nil))
+      }
+      screenWake.set(enabled)
+      result(nil)
     case "VideoOutputManager.Create":
       handleCreateMethodCall(call.arguments, result)
     case "VideoOutputManager.SetSize":
@@ -81,8 +97,8 @@ public class MediaKitVideoPlugin: NSObject, FlutterPlugin {
     videoOutputManager.create(
       handle: handle!,
       configuration: configuration,
-      textureUpdateCallback: { (_ textureId: Int64, _ size: CGSize) in
-        self.channel.invokeMethod(
+      textureUpdateCallback: { [weak self] (_ textureId: Int64, _ size: CGSize) in
+        self?.channel.invokeMethod(
           "VideoOutput.Resize",
           arguments: [
             "handle": handle!,

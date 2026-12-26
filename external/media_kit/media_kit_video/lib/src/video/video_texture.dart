@@ -55,9 +55,10 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
   final _wakelock = Wakelock();
   StreamSubscription<bool>? _playing;
   bool _pausedForBackground = false;
+  bool _visible = true;
 
   void _updateLock(bool playing) {
-    if (playing) {
+    if (_visible && playing) {
       _wakelock.enable();
     } else {
       _wakelock.disable();
@@ -69,13 +70,24 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
     _playing = null;
     final player = widget.controller.player;
     _updateLock(widget.wakelock && player.state.playing);
-    if (widget.wakelock) _playing = player.stream.playing.listen(_updateLock);
+    if (widget.wakelock) {
+      _playing = player.stream.playing.listen(_updateLock, onDone: () {
+        // A host can destroy the player while its widget is still mounted.
+        _playing = null;
+        _pausedForBackground = false;
+        _wakelock.disable();
+      });
+    }
   }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _visible = state == null ||
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
     _watchLock();
   }
 
@@ -91,8 +103,18 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!widget.pauseUponEnteringBackgroundMode) return;
     final player = widget.controller.player;
+    if (state == AppLifecycleState.resumed) {
+      _visible = true;
+      _updateLock(
+          _playing != null && player.state.playing && !_pausedForBackground);
+    } else if (state != AppLifecycleState.inactive) {
+      // Audio may continue in the background without keeping the display on.
+      _visible = false;
+      _wakelock.disable();
+    }
+    if (!widget.pauseUponEnteringBackgroundMode ||
+        (widget.wakelock && _playing == null)) return;
     if (state == AppLifecycleState.resumed) {
       final paused = _pausedForBackground;
       _pausedForBackground = false;

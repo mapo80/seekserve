@@ -3,47 +3,46 @@
 /// Copyright © 2021 & onwards, Julien Muret <birros@protonmail.com>.
 /// All rights reserved.
 /// Use of this source code is governed by MIT license that can be found in the LICENSE file.
-import 'package:wakelock_plus/wakelock_plus.dart';
+import 'dart:async';
 
-/// {@template wakelock}
-/// Wakelock
-/// --------
-///
-/// This class acquires & releases the wakelock based on reference count.
-///
-/// {@endtemplate}
+import 'package:flutter/services.dart';
+
+/// The native plugin owns a single request per engine. Any playing view
+/// can hold it. Only the last release can turn it off.
 class Wakelock {
-  /// {@macro wakelock}
-  Wakelock();
+  static const _channel = MethodChannel('com.alexmercerind/media_kit_video');
+  static int _owners = 0;
+  static int _revision = 0;
+  static bool? _requested = false;
+  bool _enabled = false;
 
-  /// Marks the wakelock as enabled for this instance.
   void enable() {
     if (!_enabled) {
       _enabled = true;
-      if (++_count == 1) _update();
+      _owners++;
     }
+    if (_requested != true) unawaited(_send(true));
   }
 
-  /// Marks the wakelock as disabled for this instance.
   void disable() {
-    if (_enabled) {
-      _enabled = false;
-      if (--_count == 0) _update();
-    }
+    if (!_enabled) return;
+    _enabled = false;
+    if (--_owners == 0) unawaited(_send(false));
   }
 
-  /// Acquires the wakelock if enabled count is greater than 0.
-  void _update() {
-    if (_count > 0) {
-      WakelockPlus.enable().catchError((_) {});
-    } else {
-      WakelockPlus.disable().catchError((_) {});
+  static Future<void> _send(bool value) async {
+    _requested = value;
+    final revision = ++_revision;
+    try {
+      await _channel.invokeMethod<void>(
+          'VideoOutputManager.SetKeepScreenOn', value);
+    } catch (error) {
+      if (error is! PlatformException && error is! MissingPluginException) {
+        rethrow;
+      }
+      // A late failure cannot invalidate a newer request. The next playing
+      // event or foreground transition can retry a failed acquisition.
+      if (_revision == revision) _requested = null;
     }
   }
-
-  /// Whether the wakelock is enabled for this instance.
-  bool _enabled = false;
-
-  /// The number of [Wakelock] instances in enabled state.
-  static int _count = 0;
 }

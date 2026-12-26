@@ -12,6 +12,8 @@
 
 #include <gtk/gtk.h>
 
+#include "screen_wake.h"
+
 #include "include/media_kit_video/utils.h"
 #include "include/media_kit_video/video_output_manager.h"
 
@@ -21,6 +23,7 @@
 
 struct _MediaKitVideoPlugin {
   GObject parent_instance;
+  ScreenWake screen_wake;
   FlMethodChannel* channel;
   FlView* view;
   VideoOutputManager* video_output_manager;
@@ -33,7 +36,18 @@ static void media_kit_video_plugin_handle_method_call(
     FlMethodCall* method_call) {
   g_autoptr(FlMethodResponse) response = NULL;
   const gchar* method = fl_method_call_get_name(method_call);
-  if (g_strcmp0(method, "VideoOutputManager.Create") == 0) {
+  if (g_strcmp0(method, "VideoOutputManager.SetKeepScreenOn") == 0) {
+    FlValue* value = fl_method_call_get_args(method_call);
+    if (value == nullptr || fl_value_get_type(value) != FL_VALUE_TYPE_BOOL) {
+      response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+          "invalid-arguments", "Expected a boolean", nullptr));
+    } else if (!self->screen_wake.Set(fl_value_get_bool(value))) {
+      response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+          "no-display", "Idle inhibition unavailable", nullptr));
+    } else {
+      response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+    }
+  } else if (g_strcmp0(method, "VideoOutputManager.Create") == 0) {
     FlValue* arguments = fl_method_call_get_args(method_call);
     FlValue* handle = fl_value_lookup_string(arguments, "handle");
     FlValue* configuration = fl_value_lookup_string(arguments, "configuration");
@@ -151,6 +165,7 @@ static void media_kit_video_plugin_handle_method_call(
 }
 
 static void media_kit_video_plugin_dispose(GObject* object) {
+  MEDIA_KIT_VIDEO_PLUGIN(object)->screen_wake.Set(false);
   G_OBJECT_CLASS(media_kit_video_plugin_parent_class)->dispose(object);
 }
 

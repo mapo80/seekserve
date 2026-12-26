@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
@@ -9,6 +12,11 @@ class _Platform extends PlatformPlayer {
   void size(int w, int h) {
     widthController.add(w);
     heightController.add(h);
+  }
+
+  void setPlaying(bool playing) {
+    state = PlayerState(playing: playing);
+    playingController.add(playing);
   }
 
   void setCaption(List<String> value) => subtitleController.add(value);
@@ -57,12 +65,16 @@ class _Ctrl extends Fake implements VideoController {
 Widget mount(_Ctrl controller,
         {VideoControlsBuilder? controls,
         bool show = false,
+        bool wake = true,
+        bool pause = true,
         bool resume = false}) =>
     Directionality(
         textDirection: TextDirection.ltr,
         child: Video(
             controller: controller,
             controls: controls,
+            wakelock: wake,
+            pauseUponEnteringBackgroundMode: pause,
             resumeUponEnteringForegroundMode: resume,
             subtitleViewConfiguration:
                 SubtitleViewConfiguration(visible: show)));
@@ -143,26 +155,148 @@ void main() {
     expect(c.engine.subtitleAttached, isFalse);
   });
 
-  testWidgets('screen lock transitions occur once across simultaneous players',
-      (tester) async {
-    final calls = <int>[];
-    const channel =
-        'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle';
-    final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMessageHandler(channel, (message) async {
-      calls.add(message!.lengthInBytes);
-      return null;
+  group('screen wake policy', () {
+    const channel = MethodChannel('com.alexmercerind/media_kit_video');
+    final calls = <bool>[];
+    Future<void> Function(bool)? respond;
+    setUp(() {
+      respond = null;
+      calls.clear();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'VideoOutputManager.SetKeepScreenOn');
+        final value = call.arguments as bool;
+        calls.add(value);
+        await respond?.call(value);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     });
-    addTearDown(() => messenger.setMockMessageHandler(channel, null));
-    final a = Wakelock(), b = Wakelock();
-    a.enable();
-    b.enable();
-    b.enable();
-    a.disable();
-    b.disable();
-    a.disable();
-    await tester.pump();
-    expect(calls, hasLength(2));
+
+    testWidgets('one acquire and release across simultaneous owners',
+        (tester) async {
+      final a = Wakelock(), b = Wakelock();
+      a.enable();
+      b.enable();
+      b.enable();
+      a.disable();
+      b.disable();
+      a.disable();
+      await tester.pump();
+      expect(calls, [true, false]);
+    });
+
+    testWidgets('a failed request can recover without a new player',
+        (tester) async {
+      final lock = Wakelock();
+      respond = (_) async => throw PlatformException(code: 'no-display');
+      lock.enable();
+      await tester.pump();
+      respond = null;
+      lock.enable();
+      await tester.pump();
+      lock.disable();
+      await tester.pump();
+      expect(calls, [true, true, false]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a late acquisition failure cannot invalidate a newer request',
+        (tester) async {
+      final first = Completer<void>();
+      respond = (_) => calls.length == 1 ? first.future : Future.value();
+      final lock = Wakelock();
+      lock.enable();
+      lock.disable();
+      lock.enable();
+      await tester.pump();
+      if (calls.isNotEmpty) {
+        first.completeError(PlatformException(code: 'detached'));
+      }
+      await tester.pump();
+      lock.enable();
+      lock.disable();
+      await tester.pump();
+      expect(calls, [true, false, true, false]);
+    });
+
+    testWidgets('player swap, stale events, opt out and disposal release once',
+        (tester) async {
+      final a = _Ctrl(101), b = _Ctrl(102);
+      addTearDown(a.close);
+      addTearDown(b.close);
+      a.engine.state = PlayerState(playing: true);
+      await tester.pumpWidget(mount(a));
+      await tester.pumpWidget(mount(b));
+      a.engine.setPlaying(true);
+      await tester.pump();
+      b.engine.setPlaying(true);
+      await tester.pump();
+      await tester.pumpWidget(mount(b, wake: false));
+      expect(b.engine.playingAttached, isFalse);
+      await tester.pumpWidget(mount(b));
+      await tester.pumpWidget(const SizedBox());
+      expect(calls, [true, false, true, false, true, false]);
+      expect(b.engine.playingAttached, isFalse);
+    });
+
+    testWidgets('background playback releases the display while hidden',
+        (tester) async {
+      final c = _Ctrl(103);
+      addTearDown(c.close);
+      c.engine.state = PlayerState(playing: true);
+      await tester.pumpWidget(mount(c, pause: false));
+      final state = tester.state<VideoState>(find.byType(Video));
+      state.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      state.didChangeAppLifecycleState(AppLifecycleState.paused);
+      c.engine.setPlaying(true);
+      await tester.pump();
+      state.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      state.didChangeAppLifecycleState(AppLifecycleState.detached);
+      await tester.pumpWidget(const SizedBox());
+      expect(calls, [true, false, true, false]);
+      expect(c.engine.pauses, 0);
+      expect(c.engine.plays, 0);
+    });
+
+    testWidgets('a disposed player releases its request before widget removal',
+        (tester) async {
+      final c = _Ctrl(106);
+      addTearDown(c.close);
+      c.engine.state = PlayerState(playing: true);
+      await tester.pumpWidget(mount(c));
+      final state = tester.state<VideoState>(find.byType(Video));
+      await c.player.dispose();
+      await tester.pump();
+      final beforeUnmount = List<bool>.of(calls);
+      state.didChangeAppLifecycleState(AppLifecycleState.paused);
+      state.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await tester.pumpWidget(const SizedBox());
+      expect(c.engine.pauses, 0);
+      expect(beforeUnmount, [true, false]);
+      expect(calls, [true, false]);
+    });
+
+    testWidgets('one paused player cannot unlock a second active player',
+        (tester) async {
+      final a = _Ctrl(104), b = _Ctrl(105);
+      addTearDown(a.close);
+      addTearDown(b.close);
+      a.engine.state = b.engine.state = PlayerState(playing: true);
+      await tester.pumpWidget(Stack(
+        textDirection: TextDirection.ltr,
+        children: [mount(a), mount(b)],
+      ));
+      a.engine.setPlaying(false);
+      await tester.pump();
+      final during = List<bool>.of(calls);
+      b.engine.setPlaying(false);
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      expect(during, [true]);
+      expect(calls, [true, false]);
+    });
   });
 
   testWidgets('background pauses once, resume honors explicit playback policy',
