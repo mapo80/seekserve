@@ -1,6 +1,9 @@
 import 'package:flutter/widgets.dart';
 
 import 'ss_track_selector.dart';
+import 'ss_subtitle_text.dart';
+
+part 'ss_subtitle_size.dart';
 
 const _white = Color(0xFFFFFAF1);
 const _muted = Color(0xFFA8B5BB);
@@ -19,6 +22,7 @@ class TrackPanel extends StatefulWidget {
   final Color accent;
   final VoidCallback? done;
   final Widget? volume;
+  final ValueNotifier<double>? subtitleScale;
   const TrackPanel({
     super.key,
     required this.title,
@@ -26,12 +30,14 @@ class TrackPanel extends StatefulWidget {
     required this.accent,
     this.done,
     this.volume,
+    this.subtitleScale,
   });
   @override
   State<TrackPanel> createState() => _TrackPanelState();
 }
 
 class _TrackPanelState extends State<TrackPanel> {
+  bool _editing = false;
   late final _selected = [for (final group in widget.groups) group.selected];
   @override
   void didUpdateWidget(TrackPanel oldWidget) {
@@ -129,6 +135,11 @@ class _TrackPanelState extends State<TrackPanel> {
               ),
             ),
           ),
+        if (i == widget.groups.length - 1 && widget.subtitleScale != null)
+          _SizeEntry(
+            scale: widget.subtitleScale!,
+            onTap: () => setState(() => _editing = true),
+          ),
         for (final option in group.options) _option(i, option),
       ],
     );
@@ -136,14 +147,16 @@ class _TrackPanelState extends State<TrackPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final done = Localizations.maybeLocaleOf(context)?.languageCode == 'it'
-        ? 'Fine'
-        : 'Done';
+    final italian = Localizations.maybeLocaleOf(context)?.languageCode == 'it';
+    final done = italian ? 'Fine' : 'Done';
+    final scale = widget.subtitleScale;
+    final editing = _editing && scale != null;
+    void back() => setState(() => _editing = false);
     return SafeArea(
       child: Align(
         alignment: Alignment.bottomCenter,
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 640, maxHeight: 580),
+          constraints: const BoxConstraints(maxWidth: 640, maxHeight: 640),
           margin: const EdgeInsets.all(12),
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
           decoration: BoxDecoration(
@@ -151,82 +164,114 @@ class _TrackPanelState extends State<TrackPanel> {
             border: Border.all(color: const Color(0x34FFFFFF)),
             borderRadius: BorderRadius.circular(24),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        widget.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: _white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 19,
-                          letterSpacing: -.35,
+          child: PopScope<Object?>(
+            canPop: !editing,
+            onPopInvokedWithResult: (popped, _) {
+              if (!popped && editing) back();
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      if (editing)
+                        _SizeButton(
+                          label: italian
+                              ? 'Torna alle tracce'
+                              : 'Back to tracks',
+                          onTap: back,
+                          child: const Icon(
+                            IconData(
+                              0xe092,
+                              fontFamily: 'MaterialIcons',
+                              matchTextDirection: true,
+                            ),
+                            color: _white,
+                            size: 22,
+                          ),
+                        ),
+                      Expanded(
+                        child: Text(
+                          editing
+                              ? (italian ? 'Dimensione testo' : 'Text size')
+                              : widget.title,
+                          maxLines: editing ? 1 : 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: _white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 19,
+                            letterSpacing: -.35,
+                          ),
                         ),
                       ),
-                    ),
-                    if (widget.done != null)
-                      Semantics(
-                        button: true,
-                        label: done,
-                        onTap: widget.done,
-                        container: true,
-                        excludeSemantics: true,
-                        child: GestureDetector(
+                      if (widget.done != null)
+                        Semantics(
+                          button: true,
+                          label: done,
                           onTap: widget.done,
-                          behavior: HitTestBehavior.opaque,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              minHeight: 48,
-                              minWidth: 48,
-                            ),
-                            child: Center(
-                              child: Text(
-                                done,
-                                style: TextStyle(
-                                  color: widget.accent,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
+                          container: true,
+                          excludeSemantics: true,
+                          child: GestureDetector(
+                            onTap: widget.done,
+                            behavior: HitTestBehavior.opaque,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                minHeight: 48,
+                                minWidth: 48,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  done,
+                                  style: TextStyle(
+                                    color: widget.accent,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ),
-              if (widget.volume != null) widget.volume!,
-              const SizedBox(height: 6),
-              Flexible(
-                child: LayoutBuilder(
-                  builder: (_, constraints) => SingleChildScrollView(
-                    child:
-                        constraints.maxWidth > 480 && widget.groups.length > 1
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (var i = 0; i < widget.groups.length; i++)
-                                Expanded(child: _group(i)),
-                            ],
-                          )
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (var i = 0; i < widget.groups.length; i++)
-                                _group(i),
-                            ],
-                          ),
+                    ],
                   ),
                 ),
-              ),
-            ],
+                if (editing)
+                  Flexible(
+                    child: _SizeEditor(scale: scale, accent: widget.accent),
+                  )
+                else ...[
+                  if (widget.volume != null) widget.volume!,
+                  const SizedBox(height: 6),
+                  Flexible(
+                    child: LayoutBuilder(
+                      builder: (_, constraints) => SingleChildScrollView(
+                        key: const PageStorageKey('seekserve-tracks'),
+                        child:
+                            constraints.maxWidth > 480 &&
+                                widget.groups.length > 1
+                            ? Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (var i = 0; i < widget.groups.length; i++)
+                                    Expanded(child: _group(i)),
+                                ],
+                              )
+                            : Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (var i = 0; i < widget.groups.length; i++)
+                                    _group(i),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),

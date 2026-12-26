@@ -4,7 +4,7 @@
 
 ![Beyond the Tide on the resume screen, in landscape and during fine seeking and buffering](board.jpg)
 
-[Open the interactive prototype](index.html) · [See the test results](checks.md) · [Review the Flutter measurements](../benchmarks/player.md)
+[Design guidelines](guidelines.md) · [Subtitle research](subtitles.md) · [Open the interactive prototype](index.html) · [Test results](checks.md) · [Flutter measurements](../benchmarks/player.md)
 
 A thumb lands five pixels to the right of the playhead. On a two-hour film, that tiny miss can skip an entire scene. Last Light keeps the first touch anchored to the current time, then lets the viewer choose how fast to move.
 

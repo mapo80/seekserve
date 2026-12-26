@@ -90,6 +90,8 @@ void main() {
           ..heardDuration(const Duration(minutes: 108))
           ..heardPosition(const Duration(minutes: 42, seconds: 16));
         addTearDown(timeline.dispose);
+        final subtitleScale = ValueNotifier<double>(1);
+        addTearDown(subtitleScale.dispose);
         addTearDown(player.dispose);
         await tester.pumpWidget(
           Directionality(
@@ -101,6 +103,7 @@ void main() {
                 SsPlayerOverlay(
                   player: player,
                   timeline: timeline,
+                  subtitleScale: subtitleScale,
                   title: 'Beyond the Tide',
                   onBack: () {},
                   onFullscreenToggle: () {},

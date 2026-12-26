@@ -107,6 +107,13 @@ class SsVideoPlayer extends StatefulWidget {
   /// subtitles, fullscreen).
   final List<Widget> topBarActions;
 
+  /// Shared text subtitle size. The host owns and disposes the notifier.
+  ///
+  /// The player reads and writes factors from 0.75 to 2.0 in 0.05 steps.
+  /// 1.0 is the default, before applying the platform text scaler.
+  /// If omitted, the choice lasts for the lifetime of this player state.
+  final ValueNotifier<double>? subtitleScale;
+
   /// Subtitle choices the host adds after the tracks and the files.
   final List<SsExtraSubtitle> extraSubtitles;
 
@@ -179,6 +186,7 @@ class SsVideoPlayer extends StatefulWidget {
     this.strings = const SsStrings(),
     this.showStreamUrl = true,
     this.topBarActions = const [],
+    this.subtitleScale,
     this.extraSubtitles = const [],
     this.selectedExtraSubtitleId,
     this.onExtraSubtitleSelected,
@@ -216,6 +224,7 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
   SsPlayerWatch? _watch;
   SsPlayerUnstick? _unstick;
   SsSubtitleHostController? _subtitleHost;
+  final _localSubtitleScale = ValueNotifier<double>(1);
   StreamSubscription<Tracks>? _tracks;
   String _error = '';
   bool _noVideoFrames = false;
@@ -650,6 +659,7 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
       extraSubtitles: widget.extraSubtitles,
       selectedExtraSubtitleId: widget.selectedExtraSubtitleId,
       subtitleHost: _subtitleHost,
+      subtitleScale: widget.subtitleScale ?? _localSubtitleScale,
       appWait: widget.appWait,
       onSubtitleChosen: _chooseSubtitle,
     );
@@ -662,18 +672,14 @@ class _SsVideoPlayerState extends State<SsVideoPlayer>
     // The point reached, before the player that knows it goes.
     _positions?.flush();
     _disposePlayer();
+    _localSubtitleScale.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     if (_videoController != null) {
-      return ssPlayerView(
-        _videoController!,
-        _buildControls,
-        // A host choice draws its own line: the player's subtitles stay hidden.
-        showSubtitles: widget.selectedExtraSubtitleId == null,
-      );
+      return ssPlayerView(_videoController!, _buildControls);
     }
 
     return PlayerOpening(

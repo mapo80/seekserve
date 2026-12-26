@@ -63,6 +63,8 @@ void main() {
     reopened = [];
     final player = Player(platformPlayer: platform);
     addTearDown(timeline.dispose);
+    final subtitleScale = ValueNotifier<double>(1);
+    addTearDown(subtitleScale.dispose);
     addTearDown(player.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -88,6 +90,7 @@ void main() {
             torrentStatus: fullscreen ? TorrentStatus.fromJson({}) : null,
             onFullscreenToggle: () {},
             timeline: timeline,
+            subtitleScale: subtitleScale,
             onSeek: events.add,
             onReopenAt: (target) async => reopened.add(target),
             onSubtitleChosen: (_) async {},

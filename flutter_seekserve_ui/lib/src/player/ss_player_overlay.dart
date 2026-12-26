@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -19,6 +20,7 @@ import 'ss_player_status_bar.dart';
 import 'ss_player_timeline.dart';
 import 'ss_strings.dart';
 import 'ss_subtitle_choice.dart';
+import 'ss_subtitle_text.dart';
 import 'ss_track_selector.dart';
 import 'ss_track_panel.dart';
 import 'ss_player_accent.dart';
@@ -59,6 +61,7 @@ class SsPlayerOverlay extends StatefulWidget {
   final List<SsExtraSubtitle> extraSubtitles;
   final String? selectedExtraSubtitleId;
   final SsSubtitleHostController? subtitleHost;
+  final ValueNotifier<double> subtitleScale;
   final ValueListenable<SsHold?>? appWait;
 
   /// Puts on screen a subtitle chosen in the menu and tells the host.
@@ -86,6 +89,7 @@ class SsPlayerOverlay extends StatefulWidget {
     this.extraSubtitles = const [],
     this.selectedExtraSubtitleId,
     this.subtitleHost,
+    required this.subtitleScale,
     this.appWait,
     required this.onSubtitleChosen,
   });
@@ -110,19 +114,34 @@ class _PlayerOverlayState extends State<SsPlayerOverlay> {
 
   final _scrubbing = ValueNotifier(false);
   Route<void>? _tracks;
-  final _sheetAccent = ValueNotifier<Color>(const Color(0x00000000));
+  late final _sheetStyle = ValueNotifier((
+    accent: const Color(0x00000000),
+    scale: widget.subtitleScale,
+  ));
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final color = _accent;
-    // The sheet lives in the Navigator outside the local SsTheme. Notify
-    // it after the current build, without rebuilding or closing the route.
-    if (_tracks != null && color != _sheetAccent.value) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _tracks != null) _sheetAccent.value = color;
-      });
+    _refreshOpenSheet(_accent);
+  }
+
+  @override
+  void didUpdateWidget(SsPlayerOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.subtitleScale != oldWidget.subtitleScale) {
+      _refreshOpenSheet(_accent);
     }
+  }
+
+  // The sheet lives in the Navigator outside the local theme. Forward theme
+  // and profile changes without recreating the route or losing its selection.
+  void _refreshOpenSheet(Color accent) {
+    if (_tracks == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _tracks != null) {
+        _sheetStyle.value = (accent: accent, scale: widget.subtitleScale);
+      }
+    });
   }
 
   static const _audiotrack = IconData(0xe0b6, fontFamily: 'MaterialIcons');
@@ -152,7 +171,7 @@ class _PlayerOverlayState extends State<SsPlayerOverlay> {
     unawaited(_playingChanges.cancel());
     _playing.dispose();
     _scrubbing.dispose();
-    _sheetAccent.dispose();
+    _sheetStyle.dispose();
     final tracks = _tracks;
     if (tracks != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -292,39 +311,47 @@ class _PlayerOverlayState extends State<SsPlayerOverlay> {
     ];
     final title = _trackLabel(audio, subs);
     final player = widget.player;
-    _sheetAccent.value = _accent;
+    _sheetStyle.value = (accent: _accent, scale: widget.subtitleScale);
     final route = PageRouteBuilder<void>(
       opaque: false,
       barrierDismissible: true,
       barrierColor: const Color(0x70000407),
       transitionDuration: const Duration(milliseconds: 160),
       reverseTransitionDuration: const Duration(milliseconds: 130),
-      pageBuilder: (ctx, _, _) => ValueListenableBuilder<Color>(
-        valueListenable: _sheetAccent,
-        builder: (context, accent, _) => TrackPanel(
+      pageBuilder: (ctx, _, _) => ValueListenableBuilder(
+        valueListenable: _sheetStyle,
+        builder: (context, style, _) => TrackPanel(
           title: title,
-          accent: accent,
+          accent: style.accent,
           groups: groups,
-          volume: _Volume(player, accent),
+          subtitleScale: subs ? style.scale : null,
+          volume: _Volume(player, style.accent),
           done: () => Navigator.pop(ctx),
         ),
       ),
       transitionsBuilder: (_, animation, _, child) =>
           FadeTransition(opacity: animation, child: child),
     );
-    _tracks = route;
+    setState(() => _tracks = route);
     try {
       await Navigator.of(context).push(route);
     } finally {
-      _tracks = null;
-      _scheduleHide();
+      if (mounted) {
+        setState(() => _tracks = null);
+        _scheduleHide();
+      }
     }
   }
 
   Color get _accent => playerAccent(SsTheme.of(context));
+  bool get _hasHeader =>
+      widget.title != null ||
+      widget.onBack != null ||
+      widget.topBarActions.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
+    final showControls = _visible && _tracks == null;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -333,12 +360,21 @@ class _PlayerOverlayState extends State<SsPlayerOverlay> {
           onTapUp: _surfaceTap,
           child: const SizedBox.expand(),
         ),
-        if (widget.subtitleHost != null)
-          IgnorePointer(child: SsSubtitleLine(text: widget.subtitleHost!.line)),
         IgnorePointer(
-          ignoring: !_visible,
+          child: _Subtitles(
+            player: widget.player,
+            scale: widget.subtitleScale,
+            host: widget.subtitleHost?.line,
+            hostSelected: widget.selectedExtraSubtitleId != null,
+            controlsVisible: showControls,
+            header: _hasHeader,
+            status: widget.error.isNotEmpty || widget.torrentStatus != null,
+          ),
+        ),
+        IgnorePointer(
+          ignoring: !showControls,
           child: AnimatedOpacity(
-            opacity: _visible ? 1 : 0,
+            opacity: showControls ? 1 : 0,
             duration: const Duration(milliseconds: 180),
             child: LayoutBuilder(builder: _panel),
           ),
@@ -548,10 +584,7 @@ class _PlayerOverlayState extends State<SsPlayerOverlay> {
       margin + insets.right,
       (short ? 0 : 8) + insets.bottom,
     );
-    final top =
-        widget.title != null ||
-        widget.onBack != null ||
-        widget.topBarActions.isNotEmpty;
+    final top = _hasHeader;
     final theme = SsTheme.of(context);
     return Stack(
       fit: StackFit.expand,
@@ -602,7 +635,11 @@ class _PlayerOverlayState extends State<SsPlayerOverlay> {
                 child: Align(
                   alignment: Alignment(
                     0,
-                    size.maxHeight > size.maxWidth
+                    // On a short screen the header and two subtitle lines
+                    // need the gap above transport. Keep all touch targets.
+                    short && top
+                        ? 1
+                        : size.maxHeight > size.maxWidth
                         ? 0.62
                         : top
                         ? 0.18
@@ -952,6 +989,99 @@ class _SeekBarState extends State<_SeekBar> with WidgetsBindingObserver {
                 ],
               );
             },
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The host can translate a native track without exposing its source text.
+/// Unsubscribe from native cues while it owns the display.
+class _Subtitles extends StatelessWidget {
+  final Player player;
+  final ValueListenable<double> scale;
+  final ValueListenable<String?>? host;
+  final bool hostSelected;
+  final bool controlsVisible;
+  final bool header;
+  final bool status;
+  const _Subtitles({
+    required this.player,
+    required this.scale,
+    required this.host,
+    required this.hostSelected,
+    required this.controlsVisible,
+    required this.header,
+    required this.status,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final line = host;
+    if (line == null) return _native();
+    return ValueListenableBuilder<String?>(
+      valueListenable: line,
+      builder: (context, text, _) =>
+          text == null ? _native() : _cue(context, text, markup: true),
+    );
+  }
+
+  Widget _native() {
+    if (hostSelected || (player.platform?.configuration.libass ?? false)) {
+      return const SizedBox.shrink();
+    }
+    return StreamBuilder<List<String>>(
+      key: ObjectKey(player),
+      stream: player.stream.subtitle,
+      initialData: player.state.subtitle,
+      builder: (context, snapshot) => _cue(
+        context,
+        (snapshot.data ?? const <String>[])
+            .map((line) => line.trim())
+            .where((line) => line.isNotEmpty)
+            .join('\n'),
+      ),
+    );
+  }
+
+  Widget _cue(BuildContext context, String text, {bool markup = false}) {
+    if (text.trim().isEmpty) return const SizedBox.shrink();
+    // Mirror an asymmetric cutout so the text stays centred on the picture.
+    final insets = MediaQuery.maybePaddingOf(context) ?? EdgeInsets.zero;
+    final margin = max(16.0, max(insets.left, insets.right));
+    return SafeArea(
+      minimum: EdgeInsets.symmetric(horizontal: margin),
+      child: LayoutBuilder(
+        builder: (context, size) {
+          // With the chrome up, use the larger clear space above the
+          // transport on short screens and above the rail on tall screens.
+          final high = controlsVisible && size.maxHeight < 600;
+          final top = high
+              ? (header ? 48.0 : 0.0) + (size.maxHeight < 320 ? 0 : 12)
+              : 0.0;
+          final bottom = !controlsVisible
+              ? 24.0
+              : high
+              ? 0.0
+              : status
+              ? 176.0
+              : 108.0;
+          return Padding(
+            padding: EdgeInsets.only(top: top, bottom: bottom),
+            child: Align(
+              alignment: high ? Alignment.topCenter : Alignment.bottomCenter,
+              child: RepaintBoundary(
+                child: ValueListenableBuilder<double>(
+                  valueListenable: scale,
+                  builder: (_, value, _) => SubtitleText(
+                    text,
+                    percent: subtitlePercent(value),
+                    markup: markup,
+                  ),
+                ),
+              ),
+            ),
           );
         },
       ),

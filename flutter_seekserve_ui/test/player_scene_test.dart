@@ -40,6 +40,11 @@ class _Playback extends PlatformPlayer {
 
   @override
   Future<void> setAudioTrack(AudioTrack track) async => audio.add(track);
+  void caption(String text) {
+    state = state.copyWith(subtitle: [text]);
+    subtitleController.add([text]);
+  }
+
   void buffer() {
     playingController.add(true);
     bufferingController.add(true);
@@ -97,6 +102,8 @@ void main() {
         ..heardPosition(const Duration(minutes: 42, seconds: 16));
       addTearDown(player.dispose);
       addTearDown(timeline.dispose);
+      final subtitleScale = ValueNotifier<double>(1);
+      addTearDown(subtitleScale.dispose);
       final choices = <SsSubtitleChoice>[];
       final theme = ValueNotifier(SsThemeData.dark());
       final wait = ValueNotifier<SsHold?>(null);
@@ -183,6 +190,7 @@ void main() {
                       appWait: wait,
                       player: player,
                       timeline: timeline,
+                      subtitleScale: subtitleScale,
                       title: 'Beyond the Tide',
                       onBack: () {},
                       onFullscreenToggle: () {},
@@ -254,6 +262,51 @@ void main() {
       expect(find.text('Spanish'), findsOneWidget);
       expect(find.text('English CC'), findsOneWidget);
       await save('tracks');
+      await tester.tap(find.bySemanticsLabel('Text size'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 5; i++) {
+        await tester.tap(find.bySemanticsLabel('Increase subtitle size'));
+        await tester.pump();
+      }
+      expect(subtitleScale.value, 1.25);
+      await save('subtitle-size');
+      await color(cyan);
+      await check(
+        'subtitle size slider',
+        tester.getRect(find.bySemanticsLabel('Subtitle size')),
+        cyan,
+      );
+      await color(null);
+      tester.view.physicalSize = const Size(844, 390);
+      await tester.pumpAndSettle();
+      await save('subtitle-landscape');
+      await tester.tap(find.bySemanticsLabel('Done'));
+      await tester.pumpAndSettle();
+      platform.caption('The tide is turning.');
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      final cue = tester.widget<RichText>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is RichText && w.text.toPlainText() == 'The tide is turning.',
+        ),
+      );
+      expect(cue.text.style?.fontSize, 25);
+      if (capture) expect(cue.text.style?.fontFamily, 'Roboto');
+      await save('subtitle-playback');
+      platform.caption('');
+      await tester.tapAt(const Offset(422, 90));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Audio and subtitles'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Text size'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Reset'));
+      await tester.pump();
+      expect(subtitleScale.value, 1);
+      await tester.tap(find.bySemanticsLabel('Back to tracks'));
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
       expect(find.byType(SsSlider, skipOffstage: false), findsOneWidget);
       await tester.tap(find.bySemanticsLabel('Mute'));
       await tester.pumpAndSettle();

@@ -6,6 +6,7 @@ import 'package:flutter_seekserve/seekserve.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'ss_strings.dart';
+import 'ss_subtitle_text.dart';
 import 'ss_track_selector.dart';
 
 /// A subtitle choice the host adds to the player's menu. [label] and [note]
@@ -358,13 +359,6 @@ class SsSubtitleLine extends StatelessWidget {
 
   final ValueListenable<String?> text;
 
-  static const _style = TextStyle(
-    height: 1.4,
-    fontSize: 24,
-    color: Color(0xFFFFFFFF),
-    backgroundColor: Color(0xAA000000),
-  );
-
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<String?>(
         valueListenable: text,
@@ -374,28 +368,9 @@ class SsSubtitleLine extends StatelessWidget {
             alignment: Alignment.bottomCenter,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-              child: RichText(textAlign: TextAlign.center, text: TextSpan(style: _style, children: _spans(value))),
+              child: SubtitleText(value, percent: null, markup: true),
             ),
           );
         },
       );
-
-  /// `<i>…</i>` as italic spans; any other tag is dropped.
-  static List<TextSpan> _spans(String text) {
-    final spans = <TextSpan>[];
-    var italic = false;
-    var at = 0;
-    for (final m in RegExp(r'<(/?)i>|<[^>]*>', caseSensitive: false).allMatches(text)) {
-      if (m.start > at) {
-        spans.add(TextSpan(text: text.substring(at, m.start), style: italic ? const TextStyle(fontStyle: FontStyle.italic) : null));
-      }
-      if (m.group(0)!.toLowerCase() == '<i>') italic = true;
-      if (m.group(0)!.toLowerCase() == '</i>') italic = false;
-      at = m.end;
-    }
-    if (at < text.length) {
-      spans.add(TextSpan(text: text.substring(at), style: italic ? const TextStyle(fontStyle: FontStyle.italic) : null));
-    }
-    return spans;
-  }
 }
