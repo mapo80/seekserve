@@ -41,7 +41,7 @@ public:
                std::function<bool()> file_in_place = nullptr);
 
     // Waits up to the read timeout given at construction for the pieces
-    // covering [offset, offset+len), then reads them from disk.
+    // covering [offset, offset+len), then reads the verified bytes.
     Result<std::vector<std::uint8_t>> read(std::int64_t offset, std::int64_t len);
     // Same, waiting at most `wait`: lets a caller wait in slices and check
     // in between whether it should keep waiting (see HttpRangeServer).
@@ -69,8 +69,8 @@ private:
     // read(), before counting a wait that ended without the bytes.
     Result<std::vector<std::uint8_t>> read_waiting(std::int64_t offset, std::int64_t len,
                                                    std::chrono::milliseconds wait);
-    // [offset, offset+len), each piece that arrived during the stream through
-    // libtorrent, the others from disk (app BUG-236, DEC-657).
+    // [offset, offset+len), using libtorrent for new pieces and pending
+    // writes. Pieces already persisted use the file (app BUG-236, DEC-657).
     Result<std::vector<std::uint8_t>> read_by_piece(std::int64_t offset, std::int64_t len,
                                                     std::chrono::milliseconds wait);
     // A piece's bytes from memory or through libtorrent; one libtorrent does
@@ -96,8 +96,7 @@ private:
     std::condition_variable cv_;
     std::atomic<bool> cancelled_{false};
     std::shared_ptr<PieceReader> pieces_;
-    // The file's pieces that were there when the stream started: written to
-    // the file long ago, they are read from it.
+    // Only pieces already persisted at selection can use direct reads.
     PieceIndex first_piece_ = 0;
     std::vector<bool> on_disk_at_start_;
     std::function<bool()> file_in_place_;

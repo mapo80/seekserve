@@ -51,8 +51,22 @@ ByteSource::ByteSource(lt::torrent_handle handle,
     first_piece_ = mapper_.first_piece();
     const PieceIndex end = mapper_.end_piece();
     on_disk_at_start_.resize(static_cast<std::size_t>(std::max(0, end - first_piece_)));
+    bool have_pieces = false;
     for (PieceIndex p = first_piece_; p < end; ++p) {
-        on_disk_at_start_[static_cast<std::size_t>(p - first_piece_)] = avail_.is_complete(p);
+        const bool available = avail_.is_complete(p);
+        on_disk_at_start_[static_cast<std::size_t>(p - first_piece_)] = available;
+        have_pieces = have_pieces || available;
+    }
+    // A verified piece can still be in the store buffer when the player
+    // switches files. Sample writes after availability. Writes that finish
+    // in between are safe on disk; later arrivals already use read_piece.
+    if (have_pieces && pieces_ && handle_.is_valid()) {
+        for (const auto& pending : handle_.get_download_queue()) {
+            const auto p = static_cast<PieceIndex>(pending.piece_index);
+            if (pending.writing > 0 && p >= first_piece_ && p < end) {
+                on_disk_at_start_[static_cast<std::size_t>(p - first_piece_)] = false;
+            }
+        }
     }
 }
 
@@ -133,7 +147,7 @@ Result<std::vector<std::uint8_t>> ByteSource::read_by_piece(std::int64_t offset,
             n = std::min<std::int64_t>(end - pos, mapper_.piece_length() - in_piece);
             const auto i = static_cast<std::size_t>(piece - first_piece_);
             on_disk = i < on_disk_at_start_.size() && on_disk_at_start_[i];
-            // Only neighbours present before selection are safe to read
+            // Only neighbours persisted before selection are safe to read
             // together. A newly completed piece may still await its write.
             if (on_disk) {
                 for (auto next = i + 1; n < end - pos && next < on_disk_at_start_.size()

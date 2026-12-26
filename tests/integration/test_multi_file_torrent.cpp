@@ -44,6 +44,9 @@
 
 #include "http_range_client.hpp"
 #include "loopback_socks5.hpp"
+#ifdef SEEKSERVE_PENDING_WRITE_TEST
+#include "pending_write.hpp"
+#endif
 
 namespace seekserve {
 namespace {
@@ -196,12 +199,16 @@ protected:
                 .write(data.data(), static_cast<std::streamsize>(data.size()));
         }
 
+        make_torrent(kPiece);
+    }
+
+    void make_torrent(int piece_length) {
         // v1 only: a v2 torrent pads every file to a piece boundary, and no
         // piece would belong to two files. Sorted, so the order is kPack's.
         auto files = lt::list_files((dir_ / "seed" / kFolder).string());
         std::sort(files.begin(), files.end(),
                   [](const auto& a, const auto& b) { return a.filename < b.filename; });
-        lt::create_torrent ct(std::move(files), kPiece, lt::create_torrent::v1_only);
+        lt::create_torrent ct(std::move(files), piece_length, lt::create_torrent::v1_only);
         lt::set_piece_hashes(ct, (dir_ / "seed").string());
         torrent_file_ = ct.generate_buf();
         ti_ = lt::load_torrent_buffer(torrent_file_).ti;
@@ -302,6 +309,105 @@ protected:
     // The same torrent as a .torrent file would hold it.
     std::vector<char> torrent_file_;
 };
+
+#ifdef SEEKSERVE_PENDING_WRITE_TEST
+// These cases link a test copy of the mmap backend. Piece 288 (or 36
+// with larger pieces) overlaps the ends of E02 and the start of E03.
+class DelayedWrite : public MultiFileTorrent {
+protected:
+    enum class Scenario { switch_to_background, all_files, active_reader };
+
+    void check(Scenario scenario) {
+        const bool active = scenario == Scenario::active_reader;
+        const int length = active ? 8 * kPiece : kPiece;
+        if (active) {
+            // Keep another file downloading while the player reads a
+            // multi-block piece. Completing the torrent releases files.
+            const auto data = content_of(12 * 1024 * 1024 + 99, 4);
+            std::ofstream((dir_ / "seed" / kFolder / kE03).string(), std::ios::binary)
+                .write(data.data(), static_cast<std::streamsize>(data.size()));
+            make_torrent(length);
+        }
+
+        LoopbackSocks5 proxy;
+        ASSERT_NE(proxy.port(), 0);
+        proxy.limit_download(kTrickle);
+        auto seeder = start_seeder();
+        SeekServeEngine engine(engine_config(proxy.port()));
+        ASSERT_TRUE(engine.start_server());
+        CompletedFiles completed(engine);
+        const auto reference = seeded(kE02);
+        const auto offset = size_of(kE01) + size_of(kE01Subtitles) + size_of(kE02) - 1;
+        test::PendingWrite write(offset / length);
+        const TorrentId id = add(engine, *seeder);
+        const FileIndex e01 = index_of(engine, id, kE01);
+        const FileIndex e02 = index_of(engine, id, kE02);
+        const FileIndex e03 = index_of(engine, id, kE03);
+        ASSERT_GE(e01, 0);
+        ASSERT_GE(e02, 0);
+        ASSERT_GE(e03, 0);
+        if (active) {
+            ASSERT_TRUE(engine.set_wanted_files(id, e02, e03));
+        } else if (scenario == Scenario::switch_to_background) {
+            ASSERT_TRUE(engine.set_wanted_files(id, e01, e02));
+        }
+        proxy.limit_download(active ? 4 * 1024 * 1024 : 0);
+        ASSERT_TRUE(wait_for([&] {
+            if (!write.blocked()) return false;
+            const auto status = status_of(engine, id);
+            if (active) return whole(wanted_file(status, e02));
+            return status.value("progress", 0.0) >= 1.0 && completed.has(e01);
+        })) << engine.get_status_json(id);
+        if (!active) ASSERT_TRUE(engine.set_wanted_files(id, e02, -1));
+
+        const auto last = reference.size() - 1;
+        const auto first = last + 1 - 4096;
+        const auto range = "bytes=" + std::to_string(first) + "-" + std::to_string(last);
+        auto check_tail = [&] {
+            auto url = engine.get_stream_url(id, e02);
+            ASSERT_TRUE(url);
+            const auto reply = test::http_get(url.value(), range);
+            ASSERT_EQ(reply.substr(0, 12), "HTTP/1.1 206");
+            auto body = reply.find("\r\n\r\n");
+            ASSERT_NE(body, std::string::npos);
+            EXPECT_TRUE(reply.substr(body + 4) == reference.substr(first));
+        };
+        // A player can read the verified data from the store buffer
+        // immediately, before the physical file is usable.
+        check_tail();
+        EXPECT_TRUE(write.blocked());
+        EXPECT_FALSE(completed.has(e02));
+        const auto during = status_of(engine, id);
+        EXPECT_FALSE(during.at("offline_ready").get<bool>());
+        EXPECT_GT(during.at("piece_reads").get<int>(), 0);
+        EXPECT_EQ(during.at("disk_reads"), 0);
+        EXPECT_TRUE(downloaded(kE02) != reference);
+
+        write.release();
+        ASSERT_TRUE(wait_for([&] { return completed.has(e02); })) << engine.get_status_json(id);
+        EXPECT_TRUE(status_of(engine, id).at("offline_ready").get<bool>());
+        EXPECT_TRUE(downloaded(kE02) == reference);
+        ASSERT_TRUE(engine.set_wanted_files(id, e01, -1));
+        ASSERT_TRUE(engine.set_wanted_files(id, e02, -1));
+        check_tail();
+        const auto after = status_of(engine, id);
+        EXPECT_EQ(after.at("piece_reads"), 0);
+        EXPECT_GT(after.at("disk_reads").get<int>(), 0);
+    }
+};
+
+TEST_F(DelayedWrite, SwitchingFilesReadsVerifiedBytesBeforeOfflineReady) {
+    check(Scenario::switch_to_background);
+}
+
+TEST_F(DelayedWrite, ASeedRetainsItsOutstandingWrites) {
+    check(Scenario::all_files);
+}
+
+TEST_F(DelayedWrite, OtherBlocksCanStillBeReadWhileTheFileCompletes) {
+    check(Scenario::active_reader);
+}
+#endif
 
 TEST_F(MultiFileTorrent, EachFileSharesAPieceWithTheNext) {
     const auto& layout = ti_->layout();

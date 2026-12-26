@@ -1,0 +1,105 @@
+SeekServe: deliver completion only once the file can be read from disk.
+
+A hash can pass in the store buffer before the write completes. Keep
+the picker for outstanding writes and resume pending notifications on
+the existing disk callbacks. Do not introduce a disk fence on playback.
+
+--- a/include/libtorrent/aux_/torrent.hpp
++++ b/include/libtorrent/aux_/torrent.hpp
+@@ -1580,6 +1580,9 @@
+ 		// this object is used to track download progress of individual files
+ 		aux::file_progress m_file_progress;
+ 
++		// File completion alerts waiting for the first still unwritten piece.
++		std::vector<std::pair<file_index_t, piece_index_t>> m_pending_file_alerts;
++
+ 		// a queue of the most recent low-availability pieces we accessed on disk.
+ 		// These are good candidates for suggesting other peers to request from
+ 		// us.
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -1247,6 +1247,7 @@
+ 		// as "have" but not yet validated them against the v2 hashes. At
+ 		// this point, just assume we have no pieces
+ 		++m_picker_generation;
++		m_pending_file_alerts.clear();
+ 		m_picker.reset();
+ 		m_hash_picker.reset();
+ 		m_file_progress.clear();
+@@ -2575,6 +2576,7 @@
+ 		// completion handler must not touch the picker state we're about
+ 		// to discard.
+ 		++m_picker_generation;
++		m_pending_file_alerts.clear();
+ 		m_checking_piece = piece_index_t(0);
+ 
+ 		// removing the piece picker will clear the user priorities
+@@ -4893,6 +4895,20 @@
+ 			, settings().get_int(settings_pack::max_suggest_pieces));
+ 	}
+ 
++	// Resume at the first unflushed piece on the next disk completion.
++	// Each completed file is scanned once, even with out-of-order writes.
++	static bool written_file(piece_picker const& picker, file_storage const& files
++		, file_index_t const file, piece_index_t& piece)
++	{
++		auto const end = files.last_piece_index_at_file(file);
++		while (piece <= end)
++		{
++			if (!picker.is_piece_flushed(piece)) return false;
++			++piece;
++		}
++		return true;
++	}
++
+ 	// this is called when either:
+ 	// * we have completely downloaded piece 'index' and its hash has been verified.
+ 	// * during initial file check when we find a piece whose hash is correct
+@@ -4984,7 +5000,19 @@
+ 			{
+ 				if (m_ses.alerts().should_post<file_completed_alert>())
+ 				{
+-					// this file just completed, post alert
++					// File progress counts verified pieces even if their writes
++					// are still pending. Only delay the offline notification.
++					auto const& files = m_torrent_file->layout();
++					if (has_picker() && m_picker->get_download_queue_size() > 0
++						&& files.file_size(file_index) > 0)
++					{
++						auto piece = files.piece_index_at_file(file_index);
++						if (!written_file(*m_picker, files, file_index, piece))
++						{
++							m_pending_file_alerts.emplace_back(file_index, piece);
++							return;
++						}
++					}
+ 					m_ses.alerts().emplace_alert<file_completed_alert>(
+ 						get_handle(), file_index);
+ 				}
+@@ -9534,7 +9562,25 @@
+ 	{
+ 		if (!has_picker()) return;
+ 
+-		if (m_picker->is_seeding())
++		// Completing files must not fence reads of other blocks. Use the
++		// normal write callbacks, including the last write of a seed.
++		if (!m_pending_file_alerts.empty() && !m_abort)
++		{
++			auto const& files = m_torrent_file->layout();
++			auto& pending = m_pending_file_alerts;
++			auto keep = pending.begin();
++			for (auto& item : pending)
++			{
++				if (written_file(*m_picker, files, item.first, item.second))
++					alerts().emplace_alert<file_completed_alert>(get_handle(), item.first);
++				else
++					*keep++ = item;
++			}
++			pending.erase(keep, pending.end());
++		}
++
++		// Retain the queue until all verified writes can be read from disk.
++		if (m_picker->is_seeding() && m_picker->get_download_queue_size() == 0)
+ 		{
+ 			// no need for the piece picker anymore
+ 			// when we're suggesting read cache pieces, we
