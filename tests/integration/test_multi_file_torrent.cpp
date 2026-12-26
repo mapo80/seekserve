@@ -315,19 +315,21 @@ protected:
 // with larger pieces) overlaps the ends of E02 and the start of E03.
 class DelayedWrite : public MultiFileTorrent {
 protected:
-    enum class Scenario { switch_to_background, all_files, active_reader };
+    enum class Scenario { switch_to_background, all_files, active_reader, disk_full };
+
+    void keep_background_active() {
+        // Keep another file downloading while the player reads a
+        // multi-block piece. Completing the torrent releases files.
+        const auto data = content_of(12 * 1024 * 1024 + 99, 4);
+        std::ofstream((dir_ / "seed" / kFolder / kE03).string(), std::ios::binary)
+            .write(data.data(), static_cast<std::streamsize>(data.size()));
+        make_torrent(8 * kPiece);
+    }
 
     void check(Scenario scenario) {
-        const bool active = scenario == Scenario::active_reader;
+        const bool active = scenario == Scenario::active_reader || scenario == Scenario::disk_full;
         const int length = active ? 8 * kPiece : kPiece;
-        if (active) {
-            // Keep another file downloading while the player reads a
-            // multi-block piece. Completing the torrent releases files.
-            const auto data = content_of(12 * 1024 * 1024 + 99, 4);
-            std::ofstream((dir_ / "seed" / kFolder / kE03).string(), std::ios::binary)
-                .write(data.data(), static_cast<std::streamsize>(data.size()));
-            make_torrent(length);
-        }
+        if (active) keep_background_active();
 
         LoopbackSocks5 proxy;
         ASSERT_NE(proxy.port(), 0);
@@ -383,6 +385,23 @@ protected:
         EXPECT_EQ(during.at("disk_reads"), 0);
         EXPECT_TRUE(downloaded(kE02) != reference);
 
+        if (scenario == Scenario::disk_full) {
+            // Queue two changes before the stalled write returns ENOSPC.
+            // E03 must leave the set, and E02 must stay unavailable offline.
+            ASSERT_TRUE(engine.set_wanted_files(id, e01, e02));
+            ASSERT_TRUE(engine.set_wanted_files(id, e02, -1));
+            ASSERT_TRUE(wanted_file(status_of(engine, id), e03).is_object());
+            ASSERT_TRUE(write.fail_with_no_space());
+            ASSERT_TRUE(wait_for([&] { return wanted_file(status_of(engine, id), e03).is_null(); }))
+                << engine.get_status_json(id);
+            const auto failed = status_of(engine, id);
+            EXPECT_EQ(failed.at("selected_file"), e02);
+            EXPECT_FALSE(completed.has(e02));
+            EXPECT_FALSE(failed.at("offline_ready").get<bool>());
+            EXPECT_TRUE(downloaded(kE02) != reference);
+            return;
+        }
+
         write.release();
         ASSERT_TRUE(wait_for([&] { return completed.has(e02); })) << engine.get_status_json(id);
         EXPECT_TRUE(status_of(engine, id).at("offline_ready").get<bool>());
@@ -406,6 +425,51 @@ TEST_F(DelayedWrite, ASeedRetainsItsOutstandingWrites) {
 
 TEST_F(DelayedWrite, OtherBlocksCanStillBeReadWhileTheFileCompletes) {
     check(Scenario::active_reader);
+}
+
+TEST_F(DelayedWrite, AFullDiskLeavesTheFileIncompleteAndAppliesTheLastSelection) {
+    check(Scenario::disk_full);
+}
+
+TEST_F(DelayedWrite, ShutdownStoresTheLastOfTwoQueuedFileSelections) {
+    keep_background_active();
+    LoopbackSocks5 proxy;
+    ASSERT_NE(proxy.port(), 0);
+    proxy.limit_download(kTrickle);
+    auto seeder = start_seeder();
+    auto config = engine_config(proxy.port());
+    config.session.resume_data = true;
+    const auto offset = size_of(kE01) + size_of(kE01Subtitles) + size_of(kE02) - 1;
+    test::PendingWrite write(offset / (8 * kPiece));
+    TorrentId id;
+    {
+        SeekServeEngine engine(config);
+        id = add(engine, *seeder);
+        const auto e01 = index_of(engine, id, kE01);
+        const auto e02 = index_of(engine, id, kE02);
+        const auto e03 = index_of(engine, id, kE03);
+        ASSERT_TRUE(engine.set_wanted_files(id, e02, e03));
+        proxy.limit_download(4 * 1024 * 1024);
+        ASSERT_TRUE(wait_for([&] {
+            return write.blocked() && whole(wanted_file(status_of(engine, id), e02));
+        })) << engine.get_status_json(id);
+        ASSERT_TRUE(engine.set_wanted_files(id, e01, e02));
+        ASSERT_TRUE(engine.set_wanted_files(id, e02, -1));
+        ASSERT_TRUE(wanted_file(status_of(engine, id), e03).is_object());
+        // The outstanding priority job can only finish once shutdown
+        // queues its disk flush. Its callback will post the next selection.
+        write.release_after_flush();
+    }
+    ASSERT_TRUE(write.saw_flush());
+    OfflineCacheManager reader(config.cache);
+    const auto saved = reader.load_resume_data(id);
+    ASSERT_FALSE(saved.empty());
+    lt::error_code ec;
+    const auto params = lt::read_resume_data(saved, ec);
+    ASSERT_FALSE(ec) << ec.message();
+    const std::vector<lt::download_priority_t> expected{
+        lt::dont_download, lt::default_priority, lt::default_priority, lt::dont_download};
+    EXPECT_EQ(params.file_priorities, expected);
 }
 #endif
 

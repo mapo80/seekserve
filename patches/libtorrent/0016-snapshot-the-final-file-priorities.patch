@@ -1,0 +1,30 @@
+SeekServe: wait for queued file priorities in the shutdown snapshot.
+
+One file-priority disk callback can schedule the next job behind the
+first flush. A requested flush waits for these callbacks as well. This
+does not change regular saves, priority scheduling or the read path.
+
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -10593,6 +10593,21 @@
+ 			return;
+ 		}
+ 
++		// Completing a file-priority job can enqueue a later selection
++		// behind a disk fence. Snapshot only once that job has returned.
++		if ((flags & torrent_handle::flush_disk_cache) && m_storage
++			&& m_outstanding_file_priority)
++		{
++			m_ses.disk_thread().async_release_files(m_storage
++				, [self = shared_from_this(), flags]
++				{
++					self->save_resume_data(self->m_outstanding_file_priority
++						? flags : flags & ~torrent_handle::flush_disk_cache);
++				});
++			m_ses.deferred_submit_jobs();
++			return;
++		}
++
+ 		auto conditions = flags & (
+ 			torrent_handle::if_counters_changed
+ 			| torrent_handle::if_download_progress
