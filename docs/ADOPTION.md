@@ -108,7 +108,9 @@ flutter:
 
 ### A Git revision in CI
 
-Use the [complete Git block](benchmarks/consumers.md#git-integration). Use `v0.6.0` for every dependency or replace every ref with the output of `git -C "$SEEKSERVE" rev-parse HEAD`. Commit the **app's** lockfile. Pub resolves relative package dependencies inside that revision. Run `flutter pub get` and verify the same `resolved-ref` for all five packages. Review any existing dependency on hosted `media_kit` in another plugin. An override can hide a source conflict without making the two playback APIs compatible.
+Use the [complete Git block and pinning command](benchmarks/consumers.md#git-integration). For a manual install, replace all four `FULL_COMMIT_SHA` placeholders with the full 40-character commit printed by `git -C "$SEEKSERVE" rev-list -n 1 v0.6.0`. Keep the tag for cloning. Pub rejected the tag name as a dependency ref because it resolved the relative media dependency to a commit ID and treated the two refs as different sources. The tag object's own hash also differs from the commit ID.
+
+Run `flutter pub get`, verify the same `resolved-ref` for all five packages and commit the **app's** lockfile. Review any existing dependency on hosted `media_kit` in another plugin. An override can hide a source conflict without making the two playback APIs compatible.
 
 **Git does not carry the generated engine.** Build it from a separate checkout at that same commit. For an Android app consuming the plugin from Git, stage the engine once in the app if the service or plugin does not already provide it. Export the same toolchain directory in both steps so that Gradle can find a downloaded NDK even when Pub installs the media packages under another path.
 
@@ -221,6 +223,46 @@ Widget playback(BuildContext context, String url, String title) {
 - **Controls**. One player supplies transport, jumps, fine seeking, tracks, volume, retry and buffering UI. Preserve its widget identity when toggling fullscreen. Bind `isFullscreen` and `onFullscreenToggle` to your route. Avoid calling the engine on every drag tick. See the [actual player screen](../flutter_seekserve_app/lib/screens/player_screen.dart).
 - **Resume and tracks**. Pass `initialPosition`, persist progress using `onPosition`, and handle `onCompleted`. The [player responsibilities table](SDK_REFERENCE.md#player-and-host-responsibilities) covers external subtitles, holds and track callbacks.
 - **Failure handling**. Use `onError` and `onBufferingChanged`. Redact stream URLs from diagnostics. `showStreamUrl: false` hides the address in the player. It does not redact logs produced by your application or service.
+
+### Subtitle rendering
+
+**Subtitle size is built into `SsVideoPlayer`.** Open **Subtitles → Text size** or **Audio and subtitles → Text size**. The preview stays visible between cues. Drag the rail or use the two buttons to choose 75–200% in 5% steps. **Reset** returns to 100%. The system text scaler is applied once. The same choice follows a change of language or a switch to an app translation.
+
+| Selection | Source and timing | Who draws it |
+|---|---|---|
+| Embedded text or an external subtitle URI | mpv emits the active cue through `player.stream.subtitle`. | The [SeekServe overlay](../flutter_seekserve_ui/lib/src/player/ss_player_overlay.dart) draws Flutter text near the bottom of the picture. An empty cue creates no text widget. |
+| An app-provided choice, such as a translation | Supply `extraSubtitles`, handle `onExtraSubtitleSelected` and set `selectedExtraSubtitleId`. Use [SsSubtitleHost](../flutter_seekserve_ui/lib/src/player/ss_extra_subtitles.dart) for source and timing. | Pass a line to `host.showLine(text)` and clear it with `host.showLine(null)`. The [same Flutter text widget](../flutter_seekserve_ui/lib/src/player/ss_subtitle_text.dart) draws that line. The selected ID suppresses the standard cue during gaps. |
+| Return to a standard track | Stop listening to the old source, clear its line, clear the custom ID and select the desired track. | The overlay resumes the standard cue. A custom widget painted separately by the host is responsible for its own scaling. |
+
+The default setting belongs to the mounted player. To keep it across routes, hold one notifier in the profile or app state **above** the player route. Pass a factor such as `1.25` for 125%. Creating it inside `build` would lose the viewer's choice. The host owns the notifier and disposes it when that profile closes.
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:flutter_seekserve_ui/flutter_seekserve_ui.dart';
+
+class ViewerPreferences {
+  ViewerPreferences(double savedFactor)
+      : subtitles = ValueNotifier<double>(savedFactor);
+
+  final ValueNotifier<double> subtitles;
+
+  Widget player(String url) => SsVideoPlayer(
+        streamUrl: url,
+        showStreamUrl: false,
+        subtitleScale: subtitles,
+      );
+
+  void dispose() => subtitles.dispose();
+}
+```
+
+For restart persistence, initialize this object from the active profile's saved factor or `1.0`. Observe `subtitles` in the app, coalesce rapid changes and flush the last value when leaving. Use one instance per viewer. The [reference app](../flutter_seekserve_app/lib/) saves the setting on this device. The [plugin example](../flutter_seekserve/example/lib/) shares it in memory. An app using its own preference store only needs to pass the notifier. No new database table, platform channel, SDK permission or storage dependency is required.
+
+SeekServe serves bytes. The local Flutter layer operates independently of remote receiver remuxing. The [standalone video widget](../external/media_kit/media_kit_video/lib/src/subtitle/subtitle_view.dart) still has its own subtitle view. [SsVideoPlayer](../flutter_seekserve_ui/lib/src/player/ss_player_view.dart) disables that view to avoid a second copy of the same line.
+
+The [default player configuration](../external/media_kit/media_kit/lib/src/player/platform_player.dart) sets `libass` to `false`. The Android media binary includes libass, but the normal widget uses text cues. Do not rely on reproduction of complex ASS positioning, karaoke effects or bitmap subtitle tracks in this path. Test each format and language in the app. A subtitle already burned into the video belongs to the image.
+
+The [Flutter texture test](../external/media_kit/media_kit_video/test/texture_test.dart) checks multiline text, empty cues, controller replacement and subscription removal. [Host tests](../flutter_seekserve_ui/test/extra_subtitles_test.dart) cover selection and timing. These use controlled events and do not certify every decoder or subtitle format.
 
 ## 5. Make playback fast
 

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.6.0 · 2026-12-26
+
+### Streaming and recovery
+
+- Prioritize the selected file on the first request. Connect known peers as soon as file demand starts and retain the useful seeder through selection.
+- Bound work queued ahead of an urgent block, reuse verified partial data across file changes and retain flushed pieces on shutdown.
+- Keep requests for neighboring pieces within their priority group. A background file can no longer take over a contiguous request for the active episode.
+- Defer file completion until pending writes finish. A stream opened during a write reads the verified piece from libtorrent instead of a stale file.
+- Save the latest queued file priorities when a shutdown flush overlaps a file switch.
+- Ignore late announce requests after torrent removal, avoiding a long wait during shutdown.
+- Wake blocked HTTP readers on piece completion. Cover interruption, reconnection, exact decoder seeks, corrupt input and reader replacement in [repeatable loopback tests](docs/benchmarks/recovery.md).
+
+### Flutter and native media
+
+- Replace the old controls with one touch-first player in both apps. The timeline supports fine seeking, and the host can change the accent through `SsThemeData.primary`.
+- Size embedded and app-provided text in one Flutter layer. The subtitle sheet previews 75–200% in 5% steps. Use [`subtitleScale`](docs/ADOPTION.md#subtitle-rendering) for a shared viewer preference. The reference app stores it across restarts.
+- Use the [native media fork](external/media_kit/) from the same revision as the UI. **Migration is required** for apps that resolve hosted packages with the same names. See the [consumer guide](docs/benchmarks/consumers.md#git-integration).
+- Ship a smaller Android mpv build with FFmpeg and a matched JNI helper. The Android media fork targets API 28 and later.
+- Release pending native event buffers during shutdown, preserve complete v2 torrent identifiers and separate decoder lifetime from Flutter surface lifetime.
+- Expose the engine's next-file prefetch in Dart through `startupFocusBytes`, `fetchEndsAhead`, `endsAheadFile` and `endsAheadLeft`. See [how to enable preparation](docs/ADOPTION.md#prepare-an-episode-from-dart).
+
+### Verification
+
+- Add a [headless Android lab](tests/android_visible/README.md) with frame-coded synthetic media, release-mode gesture timings and repeated open, seek and dispose checks.
+- Add reproducible toolchain checks, a [C++ performance guide](docs/OTTIMIZZAZIONI-CPP.md) and [before-and-after results](README.md#streaming-performance).
+
 ## 0.5.7 - 2026-12-25
 
 ### Changed — The Android library holds only what the engine uses

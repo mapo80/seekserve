@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="210" viewBox="0 0 1200 210" role="img" aria-labelledby="name description">
+  <title id="name">SeekServe</title>
+  <desc id="description">A native streaming engine and a Flutter player. A playhead moves over a line of buffered pieces.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".22">
+      <stop stop-color="#08161d"/><stop offset=".62" stop-color="#0e2430"/><stop offset="1" stop-color="#12323a"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#ffac69" stop-opacity=".22"/><stop offset="1" stop-color="#ffac69" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="flow">
+      <stop stop-color="#ff8c56"/><stop offset="1" stop-color="#ffd59f"/>
+    </linearGradient>
+    <pattern id="ticks" width="23" height="48" patternUnits="userSpaceOnUse">
+      <path d="M1 0v12" stroke="#9bd1db" stroke-width="2" opacity=".34"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1200" height="210" rx="26"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0h1200v210H0z"/>
+    <ellipse cx="955" cy="106" rx="243" ry="206" fill="url(#light)"/>
+    <g transform="translate(52 48)">
+      <rect width="114" height="114" rx="35" fill="#ffb077"/>
+      <path d="M35 32q0-5 5-2l37 23q6 4 0 8L40 84q-5 3-5-2z" fill="#0b1b20"/>
+      <path stroke="#0b1b20" stroke-linecap="round" stroke-width="8" d="M84 33v48"/>
+    </g>
+    <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+      <text x="202" y="115" font-weight="750" font-size="81" letter-spacing="-3.3" fill="#fff9ee">Seek<tspan fill="#ffb077">Serve</tspan></text>
+      <text x="206" y="155" font-size="22" font-weight="500" letter-spacing=".28" fill="#c2dae0">Native streaming engine  +  Flutter player</text>
+      <g font-size="16" letter-spacing="3.1" font-weight="600">
+        <text x="720" y="67" fill="#ffd7b6">PLAYING</text>
+        <text x="1022" y="67" fill="#81e8d5">AHEAD</text>
+      </g>
+    </g>
+    <path d="M720 107H1152" stroke="#75989c" stroke-width="10" stroke-opacity=".33" stroke-linecap="round"/>
+    <path d="M720 107H952" stroke="url(#flow)" stroke-width="10" stroke-linecap="round"/>
+    <path d="M967 107h27m18 0h77m41 0h22" stroke="#75dfcf" stroke-width="10" stroke-linecap="round"/>
+    <path d="M720 144H1152v20H720z" fill="url(#ticks)"/>
+    <rect x="944" y="76" rx="8" width="16" height="62" fill="#ffb077" stroke="#102328" stroke-width="4"/>
+  </g>
+</svg>

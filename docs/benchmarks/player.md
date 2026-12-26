@@ -68,7 +68,7 @@ these markers separately.
 | First matching screen sample | A known image or frame counter from the target timestamp appeared in the composed output. |
 
 Android initially uses `vo=null`. When the surface identifier changes,
-`AndroidVideoController.widListener` sets the surface size, identifier and
+`AndroidVideoController.updateSurface` sets the surface size, identifier and
 video output in order and seeks to the player's current position. This
 additional seek can coincide with a blocked read. Flutter also waits for
 dimensions and a texture identifier before mounting the texture. Consequently
@@ -77,6 +77,8 @@ saw the requested frame. Measure the first matching screen sample, record
 sampling cadence, and flag wrong-frame arrivals and missing samples.
 
 ## Device experiments
+
+See the [on-screen Android results](android-visible.md) and [raw observations](data/android/) for completed trials.
 
 Keep the production mpv profile unchanged during a Flutter A/B comparison.
 A direct player used as an experimental control needs the same loopback
@@ -298,7 +300,7 @@ The rail, marker, fine-seek offset and ruler also passed the turquoise
 checks. The buffering arc now repaints directly from the animation clock
 and responds to colour changes without rebuilding a widget on each tick.
 
-To reproduce the six [Flutter captures](../player/) from the repository
+To reproduce the [Flutter captures](../player/) from the repository
 root, run
 
 ```sh
@@ -325,7 +327,7 @@ flutter test --no-pub -j 2 -r expanded
 flutter analyze --no-pub
 ```
 
-All 201 UI tests passed on Flutter 3.38.9 and 3.50.4, including 19
+Before the [subtitle editor](subtitle-size.md), all 201 UI tests passed on Flutter 3.38.9 and 3.50.4, including 19
 overlay checks and two painting tests with identical counts on both
 SDKs. Each measured run loaded all test groups in one isolate to reduce
 local disk traffic. The commands above use the usual per-file isolation.

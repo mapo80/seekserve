@@ -8,13 +8,13 @@ version numbers matched.
 
 ## Git integration
 
-Use this block for **v0.6.0**. To pin by commit instead, run
-`git -C "$SEEKSERVE" rev-list -n 1 v0.6.0` in the matching checkout and
-replace all four refs with that one full ID. The three media packages,
-native build scripts and their patches must come from the same commit.
+For **v0.6.0**, replace all four `FULL_COMMIT_SHA` placeholders with the
+same 40-character commit ID. A tag name in `ref` can cause Pub to reject
+the app's direct and transitive dependencies. The release commit must be
+available on the remote, including the native build scripts and patches.
 
-The following dependencies match the direct imports and playback libraries
-of the standalone app.
+Merge the following entries into the app's `pubspec.yaml`. Keep a single
+`dependencies` section. These entries match the standalone app.
 
 ```yaml
 dependencies:
@@ -23,25 +23,51 @@ dependencies:
   flutter_seekserve:
     git:
       url: https://github.com/mapo80/seekserve.git
-      ref: v0.6.0
+      ref: FULL_COMMIT_SHA
       path: flutter_seekserve
   flutter_seekserve_ui:
     git:
       url: https://github.com/mapo80/seekserve.git
-      ref: v0.6.0
+      ref: FULL_COMMIT_SHA
       path: flutter_seekserve_ui
   media_kit:
     git:
       url: https://github.com/mapo80/seekserve.git
-      ref: v0.6.0
+      ref: FULL_COMMIT_SHA
       path: external/media_kit/media_kit
   media_kit_libs_ios_video: ^1.1.4
   media_kit_libs_android_video:
     git:
       url: https://github.com/mapo80/seekserve.git
-      ref: v0.6.0
+      ref: FULL_COMMIT_SHA
       path: external/media_kit/media_kit_libs_android_video
   path_provider: ^2.1.4
+```
+
+Run this once from the app directory. It reads the commit behind the
+annotated release tag, replaces the four placeholders and runs Pub.
+If you already have the tagged checkout, you can get the same ID with
+`git -C "$SEEKSERVE" rev-list -n 1 v0.6.0`.
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+import re
+import subprocess
+
+url = "https://github.com/mapo80/seekserve.git"
+commit = subprocess.check_output(
+    ["git", "ls-remote", "--exit-code", url, "refs/tags/v0.6.0^{}"],
+    text=True,
+).split()[0]
+file = Path("pubspec.yaml")
+text = file.read_text()
+if not re.fullmatch("[0-9a-f]{40}", commit) or text.count("FULL_COMMIT_SHA") != 4:
+    raise SystemExit("Check the tag and the four Git entries in pubspec.yaml")
+file.write_text(text.replace("FULL_COMMIT_SHA", commit))
+print("SeekServe commit", commit)
+subprocess.run(["flutter", "pub", "get"], check=True)
+PY
 ```
 
 Pub followed the UI package's relative dependency on `media_kit_video` to
@@ -50,8 +76,10 @@ should also declare it with the same URL and commit and the path
 `external/media_kit/media_kit_video`. The plugin alone resolves without the
 player packages. The iOS playback package still comes from pub.dev.
 
-Check the five SeekServe package entries in `pubspec.lock`. Each Git entry
-should have the same `resolved-ref`. Keep the app's lockfile in source control.
+In `pubspec.lock`, check `flutter_seekserve`, `flutter_seekserve_ui`,
+`media_kit`, `media_kit_video` and `media_kit_libs_android_video`. All five
+must have the same Git URL and the printed commit as both `ref` and
+`resolved-ref`. Keep the app's lockfile in source control.
 
 ## Local development
 
@@ -87,7 +115,57 @@ For the local test only, get the URL and revision from the checkout with
 `git rev-parse HEAD`. A file URL preserves spaces in the repository path.
 Use `flutter pub get --offline` when the hosted dependencies are cached.
 
-## Git consumer on the 0.6.0 development snapshot
+### Regression test for Git tags
+
+On 26 December 2026 a temporary bare repository had a local annotated
+`v0.6.0` tag pointing to `24b1aa50c4e0606db39df65e253ccdc76e2888e2`.
+This was a test fixture. Resolve the published tag for installation.
+
+On Flutter 3.50.4 with Dart 3.14.4, `flutter pub get --offline` failed
+when the app used the tag name in all four Git entries. Pub resolved the
+UI's relative dependency on `media_kit` to the commit ID and reported a
+conflict with the app's direct dependency on the same package by tag.
+The failure reproduced with both a URL containing spaces and one without.
+Changing only the four refs to the full commit ID resolved all five
+packages at that commit. Analysis and all seven app tests passed.
+
+## 0.6.0 release candidate
+
+On 26 December 2026 the standalone app was exported from commit
+`3e677e4997178c6c3c3373a68c2987a0f27af752` into a fresh directory on
+macOS arm64. A separate bare Git repository had an annotated local
+`v0.6.0` tag at that commit. The test copied the corrected YAML and
+Python command from this guide, replacing only the GitHub URL with the
+local file URL. The app, repository and private Pub cache paths contained
+spaces. This checks installation before publication. The local tag and
+APK hashes identify this test run only.
+
+Flutter 3.50.4 and Dart 3.14.4 resolved 60 packages including the app.
+All five Git packages had the expected URL, commit ID and package paths.
+Android registered all three native plugins from the same checkout.
+Static analysis passed and all 16 standalone app tests passed. The
+[separate plugin example suite](subtitle-preferences.md#regression-checks)
+passed all 12 tests. These are host tests with controlled inputs.
+
+The [release build](#android-packaging) used the arm64 engine from that
+revision and a private copy of the compiled media cache. The test APK
+used the local debug key. Its minimum SDK was 28. Only `arm64-v8a` was
+advertised. The launcher in the manifest matched the `MainActivity` class
+definition in `classes.dex`. Signature verification, 16 KB ZIP alignment,
+the [consumer check](../../scripts/check-flutter-consumer.py) and the
+Java 17 check on all eight video plugin classes passed.
+
+| Candidate artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Standalone APK | 29,533,876 | `d50a90c4d9cb3639f1743b52474519e03ed31bcb1572e5b310397cc9872733be` |
+| Bundled `libseekserve.so` | 3,310,272 | `294a153188cdc50619a63c93b97f878d27df2f73ddb6c17f7033c12c40e0095b` |
+| Bundled `libmpv.so` | 9,779,696 | `7f34e69e97cc610940f9bd95c0bb168925633e4ed307a44140dafe3f9f3c9c1f` |
+| Bundled `libmediakitandroidhelper.so` | 9,656 | `104ffc2c4d7fae9be9186876204cdb94705fa9aa03dd49ed6f965e40041b491a` |
+
+This packaging check did not run the app on a device or test resolution
+from the published GitHub tag.
+
+## Earlier 0.6.0 development snapshot
 
 On 26 December 2026 a clean app directory on macOS arm64 used Git commit
 `537a2474ec33186dcedc255e3ef875febe3532ec`. The app came from

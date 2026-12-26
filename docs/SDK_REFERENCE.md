@@ -422,7 +422,8 @@ For managed torrent state, initialize [SsTorrentManager](../flutter_seekserve_ui
 | Resume | Provide `initialPosition`, `onPosition` and `positionInterval`. The last report can arrive during disposal, so persist it without depending on the widget context. |
 | Events | Observe `onSeek`, `onPlayPause`, `onCompleted`, `onBufferingChanged` and `onError`. `pauseInBackground` opts into lifecycle pausing. |
 | Tracks | Supply `torrentFiles`, `streamUrlBuilder`, `onFileSelectRequested` and `pendingSubtitleFiles`. Use `onAudioTracks`, `onSubtitleTracks`, `initialSubtitle` and `onSubtitleChosen` for saved choices. |
-| Host subtitles | Supply `extraSubtitles` and `onExtraSubtitleSelected`. [SsSubtitleHost](../flutter_seekserve_ui/lib/src/player/ss_extra_subtitles.dart) supports embedded tracks, external files and host-drawn lines. |
+| Text size | `SsVideoPlayer.subtitleScale` accepts an optional host-owned `ValueNotifier<double>`. Use `1.0` for 100%. Share it above routes for one viewer, persist in the app when needed and dispose with that profile. [Worked example](ADOPTION.md#subtitle-rendering) |
+| Host subtitles | Supply `extraSubtitles` and `onExtraSubtitleSelected`. [SsSubtitleHost](../flutter_seekserve_ui/lib/src/player/ss_extra_subtitles.dart) supports embedded tracks, external files and text supplied by `showLine`. Clear the last line when changing tracks. [Rendering responsibilities](ADOPTION.md#subtitle-rendering) |
 | Waiting | Use `host.hold(SsHold(message: ...))` for a subtitle dependency, then `host.hold(null)` to release it while respecting a user pause. `appWait` accepts an independent `ValueListenable<SsHold?>`. |
 | Customization | Use `SsStrings` for localized text, `topBarActions` for host buttons and `showStreamUrl: false` to hide the URL. See [player diagnostics](../flutter_seekserve_ui/lib/src/player/ss_player_diagnostics.dart) for optional instrumentation. |
 
