@@ -1,6 +1,10 @@
+require 'yaml'
+
+manifest = YAML.safe_load(File.read(File.join(__dir__, '..', 'pubspec.yaml')))
+
 Pod::Spec.new do |s|
   s.name             = 'flutter_seekserve'
-  s.version          = '0.1.0'
+  s.version          = manifest.fetch('version')
   s.summary          = 'Flutter FFI plugin for SeekServe torrent streaming SDK.'
   s.description      = <<-DESC
 SeekServe provides torrent-based video streaming with HTTP Range support,

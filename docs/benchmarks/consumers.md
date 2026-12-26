@@ -8,11 +8,10 @@ version numbers matched.
 
 ## Git integration
 
-Replace every `FULL_COMMIT_SHA` below with the same full commit ID. That
-commit must already be available on the remote, including the three packages
-under `external/media_kit`, the native build scripts and their patches.
-An uncommitted local change or a commit that exists only on your Mac cannot
-be fetched from GitHub.
+Use this block for **v0.6.0**. To pin by commit instead, run
+`git -C "$SEEKSERVE" rev-list -n 1 v0.6.0` in the matching checkout and
+replace all four refs with that one full ID. The three media packages,
+native build scripts and their patches must come from the same commit.
 
 The following dependencies match the direct imports and playback libraries
 of the standalone app.
@@ -24,23 +23,23 @@ dependencies:
   flutter_seekserve:
     git:
       url: https://github.com/mapo80/seekserve.git
-      ref: FULL_COMMIT_SHA
+      ref: v0.6.0
       path: flutter_seekserve
   flutter_seekserve_ui:
     git:
       url: https://github.com/mapo80/seekserve.git
-      ref: FULL_COMMIT_SHA
+      ref: v0.6.0
       path: flutter_seekserve_ui
   media_kit:
     git:
       url: https://github.com/mapo80/seekserve.git
-      ref: FULL_COMMIT_SHA
+      ref: v0.6.0
       path: external/media_kit/media_kit
   media_kit_libs_ios_video: ^1.1.4
   media_kit_libs_android_video:
     git:
       url: https://github.com/mapo80/seekserve.git
-      ref: FULL_COMMIT_SHA
+      ref: v0.6.0
       path: external/media_kit/media_kit_libs_android_video
   path_provider: ^2.1.4
 ```
@@ -88,7 +87,52 @@ For the local test only, get the URL and revision from the checkout with
 `git rev-parse HEAD`. A file URL preserves spaces in the repository path.
 Use `flutter pub get --offline` when the hosted dependencies are cached.
 
-## Dependency graph on 26 December 2026
+## Git consumer on the 0.6.0 development snapshot
+
+On 26 December 2026 a clean app directory on macOS arm64 used Git commit
+`537a2474ec33186dcedc255e3ef875febe3532ec`. The app came from
+`git archive` of `flutter_seekserve_app` at that commit. Its four local
+dependencies were replaced with Git declarations using a local file URL
+and that exact commit ID. The fifth package, `media_kit_video`, resolved transitively.
+The app and private Pub cache paths both contained spaces.
+
+Flutter 3.50.4 with Dart 3.14.4 resolved all five packages to the same
+commit with `flutter pub get --offline`. Static analysis passed and all
+seven app tests passed. The app graph from `flutter pub deps --json`
+contained 60 packages including the app, down from 74 in the 0.5.7
+comparison below. Fourteen packages disappeared, including `wakelock_plus`.
+No packages were added. Only the two SeekServe package versions changed.
+
+The [Android packaging commands](#android-packaging) produced a signed
+arm64-only release APK of 29,465,624 bytes. Its SHA-256 was
+`48975b2dd213c125f5a883a4ed080e18212c75b1855ea8a36c2f66cc5c73f173`.
+The consumer check verified all five package paths, three Android plugin
+registrations and the native libraries. The bundled engine matched the
+0.6.0 development input byte for byte, with SHA-256
+`4f6ed84fc56315afd751ff7736167e1f80c5272b6e28b78601dba7140561963e`.
+`apksigner verify` and `zipalign -c -P 16 4` passed. The manifest required
+API 28. The build reused a private copy of the compiled arm64 player cache.
+This run covered local Git resolution and packaging. It did not download
+the SDK from GitHub or launch the app on a device.
+
+### Java 17 on Android
+
+The original build emitted three compiler warnings about Java 8 options.
+All eight compiled classes from `media_kit_video` had class file major
+version 52 (Java 8). A second checkout used the same lockfile and changed
+only the Java source and target levels in the
+[video plugin](../../external/media_kit/media_kit_video/android/build.gradle).
+All eight classes then had major version 61 (Java 17) and the three warnings
+disappeared. The plugin and app minimum SDK settings were unchanged.
+
+The second APK passed the same checks and had exactly the same size. Its
+SHA-256 was `37b4cb00ecf8a89964accca0384193d987ebbe1410547dda1928f7912175cb8a`.
+The DEX files and the SeekServe, mpv, JNI helper and Flutter engine libraries
+were identical. Only `libapp.so` and `libdartjni.so` changed among ZIP entries
+across the two build directories. These digests identify the tested APKs
+and do not imply bit-for-bit reproducibility across Macs.
+
+## Dependency graph on 0.5.7
 
 The test snapshot used the 0.5.7 manifests during development of 0.6.0.
 The measurements below apply to this snapshot.
@@ -115,7 +159,7 @@ The player core now depends directly on `collection`, `meta`, `path`,
 changes. None of the three remained as a transitive dependency on either
 SDK. Flutter 3.50.4 adds `listen` through the framework.
 
-## Host checks on 26 December 2026
+## Host checks on 0.5.7
 
 Both example apps used the shared player. Each SDK ran a separate copy of
 the source tree. The counts below refer to passing tests. The Git consumer
@@ -158,8 +202,8 @@ The build used JBR 21.0.8, Android compile and target SDK 36, minimum SDK 28
 and NDK 28.2.13676358.
 It follows [Flutter’s built-in Kotlin migration](https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin/for-app-developers).
 Flutter no longer warned about the app applying the Kotlin plugin directly.
-The tested `wakelock_plus` dependency still triggered that warning.
-
+The 0.5.7 test snapshot still triggered that warning in `wakelock_plus`.
+The 0.6.0 Git consumer had no such warning.
 
 An FFI consumer needs matching native SeekServe artifacts. Follow the
 [plugin build instructions](../../flutter_seekserve/README.md#build-the-engine)
@@ -183,6 +227,8 @@ python3 "$SEEKSERVE/scripts/check-flutter-consumer.py" . \
   build/app/outputs/flutter-apk/app-release.apk \
   "$SEEKSERVE/build/android-arm64-v8a/stripped/libseekserve.so"
 ```
+
+### Packaging comparison on 0.5.7
 
 For the standalone APK, the initial arm64 build advertised two extra
 architectures. The archive contained `libdartjni.so` for `armeabi-v7a` and

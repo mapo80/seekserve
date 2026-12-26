@@ -2,7 +2,7 @@ name: flutter_seekserve_ui
 publish_to: none
 description: "Reusable UI widgets for SeekServe torrent streaming. No Material/Cupertino dependency."
 version: 0.6.0
-homepage: https://github.com/stefanodp91/seekserve
+homepage: https://github.com/mapo80/seekserve
 
 environment:
   sdk: ^3.10.8

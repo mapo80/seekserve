@@ -113,4 +113,19 @@ done
 HOST_OS=Linux
 selected="$(source "$repo/scripts/android-toolchain.sh"; echo "$NDK_BIN")"
 check linux_x86_64 test "$selected" = "$linux_ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+# Reject the whole request before installing tools or compiling a valid first
+# ABI. A caller must never mistake an incomplete packaging run for success.
+cp "$root/scripts/build-android.sh" "$repo/scripts/"
+printf '%s\n' 'echo "entered toolchain" >&2' 'exit 44' > "$repo/scripts/android-toolchain.sh"
+abi_request() {
+    local outcome=0
+    SEEKSERVE_ANDROID_ABIS="$1" bash "$repo/scripts/build-android.sh" > "$tmp/build.log" 2>&1 || outcome=$?
+    test "$outcome" = "$2"
+}
+check reject_32_bit_before_download abi_request 'arm64-v8a armeabi-v7a' 1
+check reject_unknown_before_download abi_request 'x64' 1
+check reject_whitespace_only abi_request '    ' 1
+check arm64_by_default abi_request '' 44
+check both_64_bit_targets abi_request 'arm64-v8a x86_64' 44
 exit "$failed"

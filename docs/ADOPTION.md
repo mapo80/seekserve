@@ -5,7 +5,7 @@
 [Build a sample](#1-build-the-reference-app) · [Migrate an app](#2-update-your-app) · [Android service](#3-keep-an-android-service) · [Player](#4-display-the-player) · [Startup](#5-make-playback-fast) · [Verify](#6-verify-the-shipped-build) · [iOS](#7-build-for-ios) · [Troubleshooting](#8-troubleshoot-and-roll-back)
 
 > [!IMPORTANT]
-> 0.6.0 is a development version. No custom Dart SDK or Flutter engine is required. The changes live in C++, the Dart packages and the native playback libraries in this repository. A local Git commit becomes usable on another Mac once that Mac can fetch it or receives the checkout. The package version alone cannot select this fork.
+> Use the official Flutter SDK. No custom Dart SDK or Flutter engine is required. The changes live in C++, the Dart packages and the native playback libraries in this repository. Fetch [v0.6.0](https://github.com/mapo80/seekserve/tree/v0.6.0) from `mapo80/seekserve`. A package version alone cannot select this fork.
 
 | Your app today | Keep | Replace or add |
 |---|---|---|
@@ -33,7 +33,13 @@ flowchart TD
 
 ## 1. Build the reference app
 
-Use a clean checkout of the desired SeekServe revision. Run these commands in **Bash** from that checkout. Do this before editing your own app. The reference app uses the same local package layout as the plugin example.
+Use **Bash** and a clean checkout. The reference app uses the same local package layout as the plugin example. Start in the parent directory where you want the source and build outputs to live.
+
+```bash
+git clone --branch v0.6.0 --recurse-submodules https://github.com/mapo80/seekserve.git
+cd seekserve
+test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 v0.6.0)"
+```
 
 | Build input | Reference environment |
 |---|---|
@@ -53,6 +59,7 @@ brew install cmake ninja pkgconf python make xz nasm
 export TMPDIR="$SEEKSERVE/build/tmp"
 export GRADLE_USER_HOME="$SEEKSERVE/build/gradle"
 export PUB_CACHE="$SEEKSERVE/build/pub-cache"
+export SEEKSERVE_TOOLCHAIN_DIR="$SEEKSERVE/build/toolchain"
 mkdir -p "$TMPDIR" "$GRADLE_USER_HOME" "$PUB_CACHE"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 flutter doctor -v
@@ -101,12 +108,13 @@ flutter:
 
 ### A Git revision in CI
 
-Use the [complete Git block](benchmarks/consumers.md#git-integration). Pin every repository dependency to one full, reachable commit and commit the **app's** lockfile. Pub resolves relative package dependencies inside that revision. Run `flutter pub get` and verify the same `resolved-ref` for all five packages. Review any existing dependency on hosted `media_kit` in another plugin. An override can hide a source conflict without making the two playback APIs compatible.
+Use the [complete Git block](benchmarks/consumers.md#git-integration). Use `v0.6.0` for every dependency or replace every ref with the output of `git -C "$SEEKSERVE" rev-parse HEAD`. Commit the **app's** lockfile. Pub resolves relative package dependencies inside that revision. Run `flutter pub get` and verify the same `resolved-ref` for all five packages. Review any existing dependency on hosted `media_kit` in another plugin. An override can hide a source conflict without making the two playback APIs compatible.
 
-**Git does not carry the generated engine.** Build it from a separate checkout at that same commit. For an Android app consuming the plugin from Git, stage the engine once in the app if the service or plugin does not already provide it.
+**Git does not carry the generated engine.** Build it from a separate checkout at that same commit. For an Android app consuming the plugin from Git, stage the engine once in the app if the service or plugin does not already provide it. Export the same toolchain directory in both steps so that Gradle can find a downloaded NDK even when Pub installs the media packages under another path.
 
 ```bash
 # SEEKSERVE points at the matching source checkout. APP is your application.
+export SEEKSERVE_TOOLCHAIN_DIR="$SEEKSERVE/build/toolchain"
 (cd "$SEEKSERVE" && SEEKSERVE_ANDROID_ABIS=arm64-v8a ./scripts/build-android.sh)
 mkdir -p "$APP/android/app/src/main/jniLibs/arm64-v8a"
 cp "$SEEKSERVE/build/android-arm64-v8a/stripped/libseekserve.so" \
@@ -121,12 +129,23 @@ Never stage the engine twice in the same ABI. A local path consumer that ran `bu
 | Android ABI | Flutter target | Staged engine directory under `jniLibs/` |
 |---|---|---|
 | 64-bit ARM | `android-arm64` | `arm64-v8a/` |
-| 32-bit ARM | `android-arm` | `armeabi-v7a/` |
 | 64-bit x86 | `android-x64` | `x86_64/` |
+
+The **engine requires a 64-bit target**. The media build can also produce a 32-bit ARM player for other uses. That player alone cannot run the full SDK on a 32-bit device.
 
 For several ABIs, pass a **space-separated** list to `SEEKSERVE_ANDROID_ABIS` and the matching **comma-separated** list to Flutter's `--target-platform`. Every advertised ABI needs its own engine, decoder, helper, app code and Flutter runtime. See the [packaging regression](benchmarks/consumers.md#android-packaging) for an example where a transitive JNI dependency accidentally advertised two additional ABIs.
 
 ## 3. Keep an Android service
+
+### Existing Android service and Flutter app
+
+The [historical Obsidian Eclipse notes](../RESUME.md) describe a service that already owns the engine, a Flutter application and a local `plugins/torrent_streaming` package. Use the checklist below when your current tree follows that layout. The app itself lives in a separate repository.
+
+1. In the app and any local plugin that imports SeekServe, update the Git URL **and** revision together. Resolve every package from this checkout, including the three media packages when using the player. A ref that exists only on one fork cannot be fetched from another.
+2. Keep the existing foreground service, JNI bridge and session. Build the matching `libseekserve.so` for each ABI the app ships. For an arm64-only service, use the [arm64 staging steps](#a-git-revision-in-ci). If the app already tracks `.seekserve_build_commit`, update it to the full SDK commit that produced the staged file.
+3. Keep one `SsVideoPlayer` if the app already uses it. Otherwise mount it at the existing playback route to adopt the new controls. Remove duplicate transport overlays. Preserve the route's back action, fullscreen transitions, localized strings, progress persistence and audio/subtitle selections. The engine by itself cannot change an app-owned screen.
+4. Apply the startup settings to the **service** that creates the session. If the service exposes next-episode preparation, request it using the native operation in [section 5](#5-make-playback-fast). The Dart example is for applications that own the engine through FFI.
+5. Run the existing app tests and [check the signed APK](#6-verify-the-shipped-build). Confirm that starting a second episode preserves the download session, leaving the route stops video output and reopening resumes at the stored position.
 
 This is the migration path for an app that already uses a JNI bridge. The bridge and the foreground service are app responsibilities. SeekServe exposes [C functions](../seekserve-capi/include/seekserve_c.h). It does not supply an Android service class.
 
@@ -260,7 +279,19 @@ tools="$ANDROID_HOME/build-tools/36.0.0"
 "$tools/aapt" dump badging "$apk" | grep -E 'sdkVersion|native-code'
 ```
 
-The [checker](../scripts/check-flutter-consumer.py) rejects missing, stale or mixed paths, an omitted helper, an unrequested ABI and an engine that differs from the supplied file. It prints each required library's byte length and SHA-256. It does not validate app signing or prove the origin of a supplied binary. Keep the revision and the binary digests in your build log. For a service-only APK, use [the native checker](../scripts/check-android-lib.sh) with `NDK_BIN` from `source scripts/android-toolchain.sh` on the stripped engine, and inspect the app's own packaging.
+The [checker](../scripts/check-flutter-consumer.py) rejects missing, stale or mixed paths, an omitted helper, an unrequested ABI and an engine that differs from the supplied file. It prints each required library's byte length and SHA-256. It does not validate app signing or prove the origin of a supplied binary. Keep the revision and the binary digests in your build log.
+
+For a service-only APK, run [the native checker](../scripts/check-android-lib.sh) on the stripped engine and inspect the app's own packaging. This example verifies that the application actually shipped that engine.
+
+```bash
+(
+  cd "$SEEKSERVE" || exit 1
+  source scripts/android-toolchain.sh
+  NDK_BIN="$NDK_BIN" ./scripts/check-android-lib.sh build/android-arm64-v8a/stripped/libseekserve.so
+)
+unzip -p "$APP/$apk" lib/arm64-v8a/libseekserve.so | \
+  cmp - "$SEEKSERVE/build/android-arm64-v8a/stripped/libseekserve.so"
+```
 
 ### Before rollout
 

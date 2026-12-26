@@ -17,7 +17,7 @@ PACKAGES = {
 }
 LIBS = {'libapp.so', 'libflutter.so', 'libseekserve.so', 'libmpv.so',
         'libmediakitandroidhelper.so'}
-MACHINES = {(1, 40): 'armeabi-v7a', (2, 183): 'arm64-v8a', (2, 62): 'x86_64'}
+MACHINES = {(2, 183): 'arm64-v8a', (2, 62): 'x86_64'}
 
 
 def check_packages(app):

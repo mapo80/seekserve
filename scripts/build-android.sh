@@ -32,6 +32,25 @@ if [ "$SLIM" = "ON" ] && [ "$WEBTORRENT" = "ON" ]; then
     exit 1
 fi
 
+abi_to_triplet() {
+    case "$1" in
+        arm64-v8a) echo "arm64-android" ;;
+        x86_64)    echo "x64-android" ;;
+        *) echo "ERROR: unsupported SeekServe ABI '$1'. Choose arm64-v8a or x86_64." >&2; return 1 ;;
+    esac
+}
+
+# Check every requested ABI before downloading tools or partially staging a
+# multi-ABI build. The media libraries separately support 32-bit ARM.
+IFS=' ' read -r -a ABIS <<< "${SEEKSERVE_ANDROID_ABIS:-arm64-v8a}"
+if [ -z "${ABIS[0]:-}" ]; then
+    echo "ERROR: specify arm64-v8a or x86_64 in SEEKSERVE_ANDROID_ABIS" >&2
+    exit 1
+fi
+for ABI in "${ABIS[@]}"; do
+    abi_to_triplet "$ABI" >/dev/null
+done
+
 # shellcheck source=scripts/android-toolchain.sh
 source "$SCRIPT_DIR/android-toolchain.sh"
 
@@ -51,17 +70,6 @@ echo "NDK:   $ANDROID_NDK_HOME"
 echo "vcpkg: $VCPKG_ROOT"
 echo "slim:  $SLIM"
 echo "jobs:  $JOBS"
-
-IFS=' ' read -r -a ABIS <<< "${SEEKSERVE_ANDROID_ABIS:-arm64-v8a}"
-
-abi_to_triplet() {
-    case "$1" in
-        arm64-v8a)   echo "arm64-android" ;;
-        armeabi-v7a) echo "arm-neon-android" ;;
-        x86_64)      echo "x64-android" ;;
-        *) echo "ERROR: unknown ABI $1" >&2; exit 1 ;;
-    esac
-}
 
 # The largest a slim library may be, stripped: what it was when this was
 # written plus 3%. 0 = not looked at.

@@ -104,6 +104,12 @@ class Consumer(unittest.TestCase):
     def test_duplicate_abi_input(self):
         self.verify('duplicate',self.engine)
 
+    def test_media_only_abi_is_not_an_engine_target(self):
+        other = self.engine.with_name('arm32.so')
+        other.write_bytes(elf(40,b'arm32'))
+        self.package({'armeabi-v7a/'+n:other.read_bytes() for n in self.names})
+        self.verify('Unsupported ELF architecture', other)
+
 
 if __name__ == '__main__':
     unittest.main()

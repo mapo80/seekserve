@@ -152,10 +152,10 @@ The CLI also accepts a magnet URI or a `.torrent` path with optional `--save-pat
 
 ### Android
 
-Use macOS or x86_64 Linux. For a fresh Mac, install the Command Line Tools with `xcode-select --install` and complete the installation before running Homebrew. Besides a compiler, the engine build needs CMake, Ninja, Git, curl, zip, unzip, tar, Make, Perl and pkg-config. The player build also uses Python 3, patch, GNU Make and tar with xz support. Make sure Gradle sees the same tools as the terminal.
+Use macOS or x86_64 Linux. For a fresh Mac, install the Command Line Tools with `xcode-select --install` and complete the installation before running Homebrew. Besides a compiler, the engine build needs CMake, Ninja, Git, curl, zip, unzip, tar, Make, Perl and pkg-config. The player build also uses Python 3, patch, GNU Make and tar with xz support. FFmpeg assembly on x86_64 requires NASM. Make sure Gradle sees the same tools as the terminal.
 
 ```bash
-brew install cmake ninja pkgconf python make xz
+brew install cmake ninja pkgconf python make xz nasm
 ./scripts/build-android.sh
 ```
 
@@ -171,6 +171,15 @@ brew install cmake ninja pkgconf python make xz
 
 [build-android.sh](../scripts/build-android.sh) targets API 28 and recreates `build/android-<abi>/` for each ABI. Keep `seekserve-capi/libseekserve.so` with its symbols for crash analysis. Package `stripped/libseekserve.so`. The [ELF check](../scripts/check-android-lib.sh) inspects slim builds for C exports, dependency allowlist, 16 KiB segment alignment, build paths and WebRTC components. The arm64 build also enforces a size limit.
 
+The engine build runs this check automatically for slim builds. To verify a staged copy independently, pass its path to the same script. Sourcing the toolchain defines `NDK_BIN` in Bash. Pass it to the child process explicitly.
+
+```bash
+(
+  source scripts/android-toolchain.sh
+  NDK_BIN="$NDK_BIN" ./scripts/check-android-lib.sh build/android-arm64-v8a/stripped/libseekserve.so
+)
+```
+
 For a local Flutter build, the wrapper below runs the engine build for you. It builds and stages `libseekserve.so` in `flutter_seekserve/android/src/main/jniLibs/<abi>/`. The sample app targets Android API 28 or later and uses Java 17. Its [manifest](../flutter_seekserve_app/android/app/src/main/AndroidManifest.xml) includes `INTERNET`. The [Android media plugin](../external/media_kit/media_kit_libs_android_video/android/build.gradle) compiles against SDK 36.
 
 ```bash
@@ -184,7 +193,7 @@ For a local Flutter build, the wrapper below runs the engine build for you. It b
 
 For an x64 emulator, use `SEEKSERVE_ANDROID_ABIS="arm64-v8a x86_64" ./scripts/build-flutter-natives.sh android` and include `android-x64` in the Flutter target list. Match all APK targets to available engine and playback libraries. The media plugin can produce an `armeabi-v7a` helper, but the engine’s [MP4 cursor](../seekserve-core/src/mp4_sample_cursor.cpp) requires 128-bit integer arithmetic. Use 64-bit engine targets.
 
-Gradle runs [media-build.sh](../scripts/media-build.sh) for each requested player ABI before `preBuild`. For arm64 it rebuilds mpv, FFmpeg and supporting libraries with verified inputs. For x64 it fetches the pinned mpv binary. Every target builds the fork’s C helper. Ship that helper together with its matching Java class. For an independent arm64 rebuild and audit, run the script directly.
+Gradle runs [media-build.sh](../scripts/media-build.sh) for each requested player ABI before `preBuild`. For arm64 and x86_64 it builds mpv, FFmpeg and supporting libraries from source on a cold build. A matching verified local cache can supply the compiled player on subsequent runs. Every target builds the fork’s C helper. Ship that helper together with its matching Java class. For an independent arm64 rebuild and audit, run the script directly.
 
 ```bash
 ./scripts/media-build.sh
@@ -257,6 +266,12 @@ dependencies:
 The UI resolves `media_kit_video` from the same checkout. If your app imports it directly, add the path `../seekserve/external/media_kit/media_kit_video`. Keep the separate iOS playback package.
 
 For a Git consumer, use the [full dependency block](benchmarks/consumers.md#git-integration) and one reachable commit SHA for all repository packages. Check their `resolved-ref` values in `pubspec.lock` and commit that lockfile in the app. A Git dependency requires matching engine artifacts in your host build. For Android, [check the packaged libraries](benchmarks/consumers.md#android-packaging) and supply the engine through the app’s `jniLibs` if the plugin does not provide it. Keep generated binaries out of the Pub cache. The [consumer checklist](benchmarks/consumers.md#local-development) includes a local Git rehearsal.
+
+When the [Android toolchain](../scripts/android-toolchain.sh) downloads the NDK into the engine checkout, the Git package that Gradle uses resides in a separate Pub checkout. Run this from the engine repository root **before** building the engine and keep the variable exported when building the app. If the NDK is already installed in the standard Android SDK location, both builds can discover it there.
+
+```bash
+export SEEKSERVE_TOOLCHAIN_DIR="$PWD/build/toolchain"
+```
 
 ### Dart client
 

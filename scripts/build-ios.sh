@@ -10,6 +10,11 @@ VCPKG_DIR="${VCPKG_ROOT:-$HOME/vcpkg}"
 JOBS="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 HEADER="$PROJECT_DIR/seekserve-capi/include/seekserve_c.h"
 OUTPUT_DIR="$PROJECT_DIR/build/ios-xcframework"
+VERSION="$(awk '$1 == "version:" { print $2 }' "$PROJECT_DIR/flutter_seekserve/pubspec.yaml")"
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Expected a numeric major.minor.patch in flutter_seekserve/pubspec.yaml" >&2
+    exit 1
+fi
 
 echo "=== SeekServe iOS Build ==="
 echo "vcpkg: $VCPKG_DIR"
@@ -82,7 +87,7 @@ MMAP
     <key>CFBundleName</key>
     <string>seekserve</string>
     <key>CFBundleVersion</key>
-    <string>0.1.0</string>
+    <string>$VERSION</string>
     <key>CFBundlePackageType</key>
     <string>FMWK</string>
 </dict>
